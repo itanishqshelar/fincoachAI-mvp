@@ -315,25 +315,37 @@ const Income = () => {
                                 </button>
                             </li>
                             <li>
-                                <button className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-gray-600 hover:bg-gray-50 hover:text-blue-600 transition-all">
+                                <button 
+                                    onClick={() => navigate('/expenses')}
+                                    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-gray-600 hover:bg-gray-50 hover:text-blue-600 transition-all"
+                                >
                                     <ExpenseIcon />
                                     Expenses
                                 </button>
                             </li>
                             <li>
-                                <button className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-gray-600 hover:bg-gray-50 hover:text-blue-600 transition-all">
+                                <button 
+                                    onClick={() => navigate('/investments')}
+                                    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-gray-600 hover:bg-gray-50 hover:text-blue-600 transition-all"
+                                >
                                     <InvestmentIcon />
                                     Investments
                                 </button>
                             </li>
                             <li>
-                                <button className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-gray-600 hover:bg-gray-50 hover:text-blue-600 transition-all">
+                                <button 
+                                    onClick={() => navigate('/debts')}
+                                    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-gray-600 hover:bg-gray-50 hover:text-blue-600 transition-all"
+                                >
                                     <DebtIcon />
                                     Debts
                                 </button>
                             </li>
                             <li>
-                                <button className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-gray-600 hover:bg-gray-50 hover:text-blue-600 transition-all">
+                                <button 
+                                    onClick={() => navigate('/financial-goals')}
+                                    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-gray-600 hover:bg-gray-50 hover:text-blue-600 transition-all"
+                                >
                                     <GoalsIcon />
                                     Financial Goals
                                 </button>

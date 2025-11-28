@@ -4,6 +4,10 @@ import Signup from './pages/Signup';
 import Dashboard from './pages/Dashboard';
 import Budgeting from './pages/Budgeting';
 import Income from './pages/Income';
+import Expenses from './pages/Expenses';
+import Investments from './pages/Investments';
+import Debts from './pages/Debts';
+import FinancialGoals from './pages/FinancialGoals';
 import Chat from './pages/Chat';
 import Settings from './pages/Settings';
 import PrivateRoute from './components/PrivateRoute';
@@ -34,6 +38,38 @@ function App() {
         element={
           <PrivateRoute>
             <Income />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/expenses"
+        element={
+          <PrivateRoute>
+            <Expenses />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/investments"
+        element={
+          <PrivateRoute>
+            <Investments />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/debts"
+        element={
+          <PrivateRoute>
+            <Debts />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/financial-goals"
+        element={
+          <PrivateRoute>
+            <FinancialGoals />
           </PrivateRoute>
         }
       />

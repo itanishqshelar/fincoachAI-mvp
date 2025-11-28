@@ -14,6 +14,7 @@ import {
     Tooltip,
     AreaChart,
     Area,
+    ComposedChart,
 } from 'recharts';
 import { investmentAPI, dashboardAPI } from '../services/api';
 
@@ -168,11 +169,12 @@ const Investments = () => {
     // Investment Portfolio Data from API
     const portfolioData = useMemo(() => {
         if (!portfolioSummary?.byType) return [];
-        const total = portfolioSummary.byType.reduce((sum, t) => sum + t.currentValue, 0);
+        const total = portfolioSummary.byType.reduce((sum, t) => sum + (t.value || 0), 0);
+        if (total === 0) return [];
         return portfolioSummary.byType.map((type, index) => ({
-            name: type._id,
-            value: Math.round((type.currentValue / total) * 100),
-            color: typeColors[type._id] || Object.values(typeColors)[index % Object.keys(typeColors).length]
+            name: type.type,
+            value: Math.round(((type.value || 0) / total) * 100),
+            color: typeColors[type.type] || Object.values(typeColors)[index % Object.keys(typeColors).length]
         }));
     }, [portfolioSummary]);
 
@@ -195,7 +197,7 @@ const Investments = () => {
 
     // Portfolio Capitalization Data (Daily simulation)
     const capitalizationData = useMemo(() => {
-        const baseValue = portfolioSummary?.totalValue || 100000;
+        const baseValue = portfolioSummary?.totalCurrentValue || 100000;
         return Array.from({ length: 31 }, (_, i) => ({
             day: i + 1,
             value: baseValue + (Math.random() - 0.5) * baseValue * 0.1,
@@ -205,8 +207,8 @@ const Investments = () => {
 
     // Profit Portfolio Data
     const profitData = useMemo(() => {
-        const profitPercent = portfolioSummary?.totalProfitLossPercent || 0;
-        const pricePercent = profitPercent >= 0 ? Math.abs(profitPercent) : 100 - Math.abs(profitPercent);
+        const profitPct = parseFloat(portfolioSummary?.profitLossPercent) || 0;
+        const pricePercent = profitPct >= 0 ? Math.abs(profitPct) : 100 - Math.abs(profitPct);
         const drawdownPercent = 100 - pricePercent;
         return [
             { name: 'Price', value: Math.max(0, pricePercent), color: '#10B981' },
@@ -215,10 +217,10 @@ const Investments = () => {
     }, [portfolioSummary]);
 
     // Summary values from API
-    const totalPortfolioValue = portfolioSummary?.totalValue || 0;
-    const totalPurchasePrice = portfolioSummary?.totalPurchasePrice || 0;
+    const totalPortfolioValue = portfolioSummary?.totalCurrentValue || 0;
+    const totalPurchasePrice = portfolioSummary?.totalInvested || 0;
     const priceChange = portfolioSummary?.totalProfitLoss || 0;
-    const priceChangePercent = portfolioSummary?.totalProfitLossPercent || 0;
+    const priceChangePercent = parseFloat(portfolioSummary?.profitLossPercent) || 0;
     const totalBalance = dashboardData?.balance || user?.balance || 0;
     const profitPercent = Math.round(priceChangePercent);
 
@@ -451,18 +453,17 @@ const Investments = () => {
                             <div className="flex items-center gap-8 mb-6">
                                 <h3 className="text-lg font-bold text-gray-800">Investment Portfolio</h3>
                                 <div className="flex items-center gap-2">
-                                    <span className="text-sm text-gray-500">Start Price</span>
-                                    <span className="text-lg font-bold text-blue-600">₹{startPrice.toLocaleString('en-IN')}</span>
+                                    <span className="text-sm text-gray-500">Invested</span>
+                                    <span className="text-lg font-bold text-blue-600">₹{totalPurchasePrice.toLocaleString('en-IN')}</span>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                    <span className="text-sm text-gray-500">Price Change</span>
-                                    <span className="text-lg font-bold text-gray-800">₹{priceChange.toLocaleString('en-IN')}</span>
-                                    <span className="text-sm font-semibold text-green-500">+{priceChangePercent}%</span>
+                                    <span className="text-sm text-gray-500">Profit/Loss</span>
+                                    <span className={`text-lg font-bold ${priceChange >= 0 ? 'text-green-600' : 'text-red-600'}`}>₹{Math.abs(priceChange).toLocaleString('en-IN')}</span>
+                                    <span className={`text-sm font-semibold ${priceChangePercent >= 0 ? 'text-green-500' : 'text-red-500'}`}>{priceChangePercent >= 0 ? '+' : ''}{priceChangePercent.toFixed(1)}%</span>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                    <span className="text-sm text-gray-500">TVL</span>
-                                    <span className="text-lg font-bold text-gray-800">₹{tvl.toLocaleString('en-IN')}</span>
-                                    <span className="text-sm font-semibold text-red-500">{tvlChangePercent}%</span>
+                                    <span className="text-sm text-gray-500">Current Value</span>
+                                    <span className="text-lg font-bold text-gray-800">₹{totalPortfolioValue.toLocaleString('en-IN')}</span>
                                 </div>
                             </div>
 

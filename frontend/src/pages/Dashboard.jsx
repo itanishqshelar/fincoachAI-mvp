@@ -295,8 +295,8 @@ const Dashboard = () => {
     console.log('investmentsSummary:', investmentsSummary);
     console.log('debtsSummary:', debtsSummary);
 
-    // Calculate income ratio
-    const incomeRatio = totalIncome > 0 ? Math.round((totalIncome / (totalIncome + totalSpending)) * 100) : 56;
+    // Calculate savings ratio (what percentage of income is saved)
+    const incomeRatio = totalIncome > 0 ? Math.max(Math.round(((totalIncome - totalSpending) / totalIncome) * 100), 0) : 0;
 
     // Prepare Chart Data
     const categoryData = useMemo(() => expenses.reduce((acc, item) => {

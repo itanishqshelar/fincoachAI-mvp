@@ -3,6 +3,119 @@ import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 
+// Simple markdown parser for chat messages
+const parseMarkdown = (text) => {
+    if (!text) return '';
+    
+    // Split by code blocks first to protect them
+    const parts = text.split(/(```[\s\S]*?```)/g);
+    
+    return parts.map((part, index) => {
+        if (part.startsWith('```')) {
+            // Code block
+            const code = part.replace(/```\w*\n?/g, '').replace(/```$/g, '');
+            return <pre key={index} className="bg-gray-800 text-green-400 p-3 rounded-lg my-2 overflow-x-auto text-sm font-mono">{code}</pre>;
+        }
+        
+        // Process regular text
+        const lines = part.split('\n');
+        return lines.map((line, lineIndex) => {
+            // Headers
+            if (line.startsWith('### ')) {
+                return <h3 key={`${index}-${lineIndex}`} className="font-bold text-lg mt-3 mb-1">{processInlineMarkdown(line.slice(4))}</h3>;
+            }
+            if (line.startsWith('## ')) {
+                return <h2 key={`${index}-${lineIndex}`} className="font-bold text-xl mt-3 mb-1">{processInlineMarkdown(line.slice(3))}</h2>;
+            }
+            if (line.startsWith('# ')) {
+                return <h1 key={`${index}-${lineIndex}`} className="font-bold text-2xl mt-3 mb-1">{processInlineMarkdown(line.slice(2))}</h1>;
+            }
+            
+            // Bullet points
+            if (line.startsWith('- ') || line.startsWith('* ')) {
+                return <li key={`${index}-${lineIndex}`} className="ml-4 list-disc">{processInlineMarkdown(line.slice(2))}</li>;
+            }
+            
+            // Numbered lists
+            if (/^\d+\.\s/.test(line)) {
+                return <li key={`${index}-${lineIndex}`} className="ml-4 list-decimal">{processInlineMarkdown(line.replace(/^\d+\.\s/, ''))}</li>;
+            }
+            
+            // Empty lines
+            if (line.trim() === '') {
+                return <br key={`${index}-${lineIndex}`} />;
+            }
+            
+            // Regular paragraphs
+            return <p key={`${index}-${lineIndex}`} className="my-1">{processInlineMarkdown(line)}</p>;
+        });
+    });
+};
+
+// Process inline markdown (bold, italic, links, etc.)
+const processInlineMarkdown = (text) => {
+    if (!text) return text;
+    
+    const elements = [];
+    let lastIndex = 0;
+    
+    // Combined regex for all inline patterns
+    const patterns = [
+        { regex: /\*\*(.+?)\*\*/g, render: (match, p1, key) => <strong key={key} className="font-semibold">{p1}</strong> },
+        { regex: /\*(.+?)\*/g, render: (match, p1, key) => <em key={key}>{p1}</em> },
+        { regex: /`(.+?)`/g, render: (match, p1, key) => <code key={key} className="bg-gray-200 px-1 rounded text-sm font-mono">{p1}</code> },
+        { regex: /\[([^\]]+)\]\(([^)]+)\)/g, render: (match, p1, p2, key) => (
+            <a key={key} href={p2} target="_blank" rel="noopener noreferrer" 
+               className="text-blue-600 hover:text-blue-800 underline font-medium">
+                {p1} 🔗
+            </a>
+        )},
+    ];
+    
+    // Find all matches
+    let allMatches = [];
+    patterns.forEach(({ regex, render }) => {
+        let match;
+        const r = new RegExp(regex.source, regex.flags);
+        while ((match = r.exec(text)) !== null) {
+            allMatches.push({ 
+                index: match.index, 
+                length: match[0].length, 
+                match: match,
+                render 
+            });
+        }
+    });
+    
+    // Sort by position
+    allMatches.sort((a, b) => a.index - b.index);
+    
+    // Filter overlapping matches
+    const filteredMatches = [];
+    let lastEnd = 0;
+    allMatches.forEach(m => {
+        if (m.index >= lastEnd) {
+            filteredMatches.push(m);
+            lastEnd = m.index + m.length;
+        }
+    });
+    
+    // Build elements
+    filteredMatches.forEach((m, i) => {
+        if (m.index > lastIndex) {
+            elements.push(text.slice(lastIndex, m.index));
+        }
+        elements.push(m.render(m.match[0], m.match[1], m.match[2], `inline-${i}`));
+        lastIndex = m.index + m.length;
+    });
+    
+    if (lastIndex < text.length) {
+        elements.push(text.slice(lastIndex));
+    }
+    
+    return elements.length > 0 ? elements : text;
+};
+
 // Icon Components
 const LogoIcon = () => (
     <svg className="w-8 h-8 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -57,7 +170,7 @@ const Chat = () => {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
     const [messages, setMessages] = useState([
-        { role: 'model', text: "Hello! I am FinCoach, your personal financial advisor. I have analyzed your recent expenses. How can I help you today?" }
+        { role: 'model', text: "Hello! I'm **FinCoach**, your personal AI financial advisor. 🎯\n\nI have complete access to your financial profile including:\n- 💰 Income & Expenses\n- 💳 Debts & Loans\n- 📈 Investments\n- 🎯 Financial Goals\n- 📊 Budget limits\n\nI can also **search the internet** to find the best loan schemes and financial products for you with direct application links!\n\nHow can I help you today?" }
     ]);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
@@ -202,7 +315,11 @@ const Chat = () => {
                                                 ? 'bg-blue-600 text-white rounded-br-none'
                                                 : 'bg-gray-100 text-gray-700 rounded-bl-none border border-gray-200'
                                             }`}>
-                                            {msg.text}
+                                            {msg.role === 'user' ? msg.text : (
+                                                <div className="prose prose-sm max-w-none">
+                                                    {parseMarkdown(msg.text)}
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
                                 ))}
@@ -223,6 +340,39 @@ const Chat = () => {
 
                             {/* Input */}
                             <div className="p-4 bg-gray-50 border-t border-gray-200">
+                                {/* Quick action buttons */}
+                                <div className="flex gap-2 mb-3 overflow-x-auto pb-2">
+                                    <button
+                                        onClick={() => setInput("What loan schemes are available for me based on my profile?")}
+                                        className="px-3 py-1.5 bg-white border border-gray-300 rounded-full text-sm text-gray-600 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-600 transition-all whitespace-nowrap"
+                                    >
+                                        🏦 Loan Schemes
+                                    </button>
+                                    <button
+                                        onClick={() => setInput("Analyze my spending patterns and suggest improvements")}
+                                        className="px-3 py-1.5 bg-white border border-gray-300 rounded-full text-sm text-gray-600 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-600 transition-all whitespace-nowrap"
+                                    >
+                                        📊 Spending Analysis
+                                    </button>
+                                    <button
+                                        onClick={() => setInput("How can I pay off my debts faster?")}
+                                        className="px-3 py-1.5 bg-white border border-gray-300 rounded-full text-sm text-gray-600 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-600 transition-all whitespace-nowrap"
+                                    >
+                                        💳 Debt Strategy
+                                    </button>
+                                    <button
+                                        onClick={() => setInput("What investment options suit my risk profile?")}
+                                        className="px-3 py-1.5 bg-white border border-gray-300 rounded-full text-sm text-gray-600 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-600 transition-all whitespace-nowrap"
+                                    >
+                                        📈 Investment Tips
+                                    </button>
+                                    <button
+                                        onClick={() => setInput("Give me a summary of my overall financial health")}
+                                        className="px-3 py-1.5 bg-white border border-gray-300 rounded-full text-sm text-gray-600 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-600 transition-all whitespace-nowrap"
+                                    >
+                                        🎯 Financial Health
+                                    </button>
+                                </div>
                                 <form onSubmit={handleSend} className="flex gap-4">
                                     <input
                                         type="text"

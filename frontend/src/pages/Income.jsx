@@ -161,49 +161,52 @@ const Income = () => {
         fetchIncomeData();
     }, [fetchIncomeData]);
 
-    // Calculate income share by source
+    // Calculate income share by source (categoryBreakdown from API)
     const incomeShareData = useMemo(() => {
-        if (!incomeStats?.bySource) return [];
-        const total = incomeStats.bySource.reduce((sum, s) => sum + s.total, 0);
-        return incomeStats.bySource.map((source, index) => ({
-            name: source._id,
-            value: Math.round((source.total / total) * 100),
+        if (!incomeStats?.categoryBreakdown || incomeStats.categoryBreakdown.length === 0) return [];
+        const total = incomeStats.categoryBreakdown.reduce((sum, s) => sum + (s.total || 0), 0);
+        if (total === 0) return [];
+        return incomeStats.categoryBreakdown.map((source, index) => ({
+            name: source._id || 'Other',
+            value: Math.round(((source.total || 0) / total) * 100),
             color: sourceColors[source._id] || Object.values(sourceColors)[index % Object.keys(sourceColors).length]
         }));
     }, [incomeStats]);
 
     // Income ranking data
     const incomeRankingData = useMemo(() => {
-        if (!incomeStats?.bySource) return [];
+        if (!incomeStats?.categoryBreakdown || incomeStats.categoryBreakdown.length === 0) return [];
         const colors = ['#EF4444', '#F97316', '#EAB308', '#22C55E', '#14B8A6', '#3B82F6', '#8B5CF6'];
-        return incomeStats.bySource
-            .sort((a, b) => b.total - a.total)
+        return [...incomeStats.categoryBreakdown]
+            .sort((a, b) => (b.total || 0) - (a.total || 0))
             .map((source, index) => ({
-                name: source._id,
-                amount: Math.round(source.total),
+                name: source._id || 'Other',
+                amount: Math.round(source.total || 0),
                 color: colors[index % colors.length]
             }));
     }, [incomeStats]);
 
-    // Fixed vs Non-Fixed Income
+    // Fixed vs Non-Fixed Income (recurring vs one-time based on type field)
     const fixedVsNonFixedData = useMemo(() => {
         if (!incomeData.length) return [];
-        const fixed = incomeData.filter(i => i.isRecurring);
-        const nonFixed = incomeData.filter(i => !i.isRecurring);
+        const fixed = incomeData.filter(i => i.type === 'recurring' || i.isRecurring);
+        const nonFixed = incomeData.filter(i => i.type !== 'recurring' && !i.isRecurring);
         
-        const fixedBySource = {};
-        const nonFixedBySource = {};
+        const fixedByCategory = {};
+        const nonFixedByCategory = {};
         
         fixed.forEach(i => {
-            fixedBySource[i.source] = (fixedBySource[i.source] || 0) + i.amount;
+            const key = i.category || i.source || 'Other';
+            fixedByCategory[key] = (fixedByCategory[key] || 0) + (i.amount || 0);
         });
         nonFixed.forEach(i => {
-            nonFixedBySource[i.source] = (nonFixedBySource[i.source] || 0) + i.amount;
+            const key = i.category || i.source || 'Other';
+            nonFixedByCategory[key] = (nonFixedByCategory[key] || 0) + (i.amount || 0);
         });
 
         return [
-            { name: 'Fixed Income', ...fixedBySource },
-            { name: 'Non-Fixed Income', ...nonFixedBySource }
+            { name: 'Fixed Income', ...fixedByCategory },
+            { name: 'Non-Fixed Income', ...nonFixedByCategory }
         ];
     }, [incomeData]);
 
@@ -218,18 +221,19 @@ const Income = () => {
                        incDate.getMonth() === today.getMonth() && 
                        incDate.getFullYear() === today.getFullYear();
             });
-            const fixed = dayIncome.filter(i => i.isRecurring).reduce((sum, i) => sum + i.amount, 0);
-            const nonFixed = dayIncome.filter(i => !i.isRecurring).reduce((sum, i) => sum + i.amount, 0);
+            const fixed = dayIncome.filter(i => i.type === 'recurring' || i.isRecurring).reduce((sum, i) => sum + (i.amount || 0), 0);
+            const nonFixed = dayIncome.filter(i => i.type !== 'recurring' && !i.isRecurring).reduce((sum, i) => sum + (i.amount || 0), 0);
             daysData.push({ day: i, fixedCost: fixed, nonFixedCost: nonFixed });
         }
         return daysData;
     }, [incomeData]);
 
-    const totalIncome = incomeStats?.totalIncome || dashboardData?.totalIncome || 0;
+    const totalIncome = incomeStats?.totalIncome || dashboardData?.monthlyIncome || 0;
     const totalBalance = dashboardData?.balance || user?.balance || 0;
-    const fixedCostsTotal = incomeData.filter(i => i.isRecurring).reduce((sum, i) => sum + i.amount, 0);
-    const nonFixedCostsTotal = incomeData.filter(i => !i.isRecurring).reduce((sum, i) => sum + i.amount, 0);
-    const incomeRatioPercent = totalIncome > 0 ? Math.round((fixedCostsTotal / totalIncome) * 100) : 0;
+    const fixedCostsTotal = incomeData.filter(i => i.type === 'recurring' || i.isRecurring).reduce((sum, i) => sum + (i.amount || 0), 0);
+    const nonFixedCostsTotal = incomeData.filter(i => i.type !== 'recurring' && !i.isRecurring).reduce((sum, i) => sum + (i.amount || 0), 0);
+    const actualTotalIncome = fixedCostsTotal + nonFixedCostsTotal;
+    const incomeRatioPercent = actualTotalIncome > 0 ? Math.round((fixedCostsTotal / actualTotalIncome) * 100) : 0;
 
     const handleLogout = () => {
         logout();
@@ -571,12 +575,12 @@ const Income = () => {
                                 </div>
                             </div>
 
-                            {/* Ratio Income */}
+                            {/* Ratio Income - Fixed vs Total */}
                             <div className="mt-4 pt-4 border-t border-gray-100">
                                 <div className="flex items-center justify-between">
-                                    <h4 className="text-sm font-semibold text-gray-700">Ratio Income</h4>
+                                    <h4 className="text-sm font-semibold text-gray-700">Fixed Income Ratio</h4>
                                     <div className="flex items-center gap-2">
-                                        <span className="text-xs text-gray-500">43%</span>
+                                        <span className="text-xs text-gray-500">{100 - incomeRatioPercent}% variable</span>
                                         <div className="relative w-12 h-12">
                                             <svg className="w-12 h-12 transform -rotate-90">
                                                 <circle cx="24" cy="24" r="20" stroke="#E5E7EB" strokeWidth="4" fill="none" />

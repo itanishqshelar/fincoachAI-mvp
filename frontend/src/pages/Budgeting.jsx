@@ -166,59 +166,74 @@ const Budgeting = () => {
         return totalLimit > 0 ? Math.round((totalSpent / totalLimit) * 100) : 0;
     }, [dashboardData]);
 
-    // Budget Plan Data (Donut Chart) - from real data
+    // Budget Plan Data (Donut Chart) - shows what percentage of income is spent
     const budgetPlanData = useMemo(() => {
-        const incomePercent = totalIncome + totalExpenses > 0 
-            ? Math.round((totalIncome / (totalIncome + totalExpenses)) * 100) 
-            : 50;
-        const expensePercent = 100 - incomePercent;
+        // Calculate expenses as percentage of income (spending rate)
+        const spentPercent = totalIncome > 0 
+            ? Math.min(Math.round((totalExpenses / totalIncome) * 100), 100)
+            : 0;
+        const savedPercent = Math.max(100 - spentPercent, 0);
         
         return [
-            { name: 'Income', value: incomePercent, color: '#10B981' },
-            { name: 'Expenses', value: expensePercent, color: '#8B5CF6' },
+            { name: 'Saved', value: savedPercent, color: '#10B981' },
+            { name: 'Spent', value: spentPercent, color: '#8B5CF6' },
         ];
     }, [totalIncome, totalExpenses]);
 
     // Income breakdown from API
     const incomeData = useMemo(() => {
         const total = totalIncome;
-        const percentage = totalIncome + totalExpenses > 0 
-            ? Math.round((totalIncome / (totalIncome + totalExpenses)) * 100) 
-            : 59;
+        // Savings rate: what percentage of income is saved (income - expenses) / income
+        const savingsRate = totalIncome > 0 
+            ? Math.max(Math.round(((totalIncome - totalExpenses) / totalIncome) * 100), 0)
+            : 0;
         
         // Get category breakdown from incomeStats
-        const breakdown = incomeStats?.categoryBreakdown?.slice(0, 3).map((cat, idx) => {
+        // IMPORTANT: categoryBreakdown contains all-time totals, so we must use the sum of category totals
+        // as the denominator, NOT monthly income
+        const allCategories = incomeStats?.categoryBreakdown || [];
+        const categoryTotal = allCategories.reduce((sum, cat) => sum + (cat.total || 0), 0);
+        
+        const breakdown = allCategories.slice(0, 3).map((cat, idx) => {
             const colors = ['#F97316', '#EF4444', '#9CA3AF'];
+            const catTotal = cat.total || 0;
             return {
                 name: cat._id || 'Other',
-                amount: cat.total || 0,
-                percent: total > 0 ? Math.round((cat.total / total) * 100) : 0,
+                amount: catTotal,
+                // Calculate percentage of this category relative to total of all income categories
+                percent: categoryTotal > 0 ? Math.round((catTotal / categoryTotal) * 100) : 0,
                 color: colors[idx % colors.length]
             };
-        }) || [];
+        });
         
-        return { total, percentage, breakdown };
+        return { total, percentage: savingsRate, breakdown };
     }, [totalIncome, totalExpenses, incomeStats]);
 
     // Expenses breakdown from API
     const expensesData = useMemo(() => {
         const total = totalExpenses;
-        const percentage = totalIncome + totalExpenses > 0 
-            ? Math.round((totalExpenses / (totalIncome + totalExpenses)) * 100) 
-            : 41;
+        // Spending rate: what percentage of income is spent on expenses
+        const spendingRate = totalIncome > 0 
+            ? Math.min(Math.round((totalExpenses / totalIncome) * 100), 100)
+            : 0;
         
-        // Get category breakdown from dashboardData
-        const breakdown = dashboardData?.expensesByCategory?.slice(0, 3).map((cat, idx) => {
+        // Get category breakdown from dashboardData (already filtered to current month)
+        const allCategories = dashboardData?.expensesByCategory || [];
+        const categoryTotal = allCategories.reduce((sum, cat) => sum + (cat.total || 0), 0);
+        
+        const breakdown = allCategories.slice(0, 3).map((cat, idx) => {
             const colors = ['#3B82F6', '#8B5CF6', '#9CA3AF'];
+            const catTotal = cat.total || 0;
             return {
                 name: cat._id || 'Other',
-                amount: cat.total || 0,
-                percent: total > 0 ? Math.round((cat.total / total) * 100) : 0,
+                amount: catTotal,
+                // Calculate percentage of this category relative to total expenses
+                percent: categoryTotal > 0 ? Math.round((catTotal / categoryTotal) * 100) : 0,
                 color: colors[idx % colors.length]
             };
-        }) || [];
+        });
         
-        return { total, percentage, breakdown };
+        return { total, percentage: spendingRate, breakdown };
     }, [totalExpenses, totalIncome, dashboardData]);
 
     // Daily budget data for bar chart - generate based on month
@@ -231,14 +246,16 @@ const Budgeting = () => {
         }));
     }, []);
 
-    // Ratio Budget Data
+    // Ratio Budget Data - shows savings vs spending as percentage of income
     const ratioBudgetData = useMemo(() => {
-        const incomeRatio = totalIncome + totalExpenses > 0 
-            ? Math.round((totalIncome / (totalIncome + totalExpenses)) * 100) 
-            : 30;
+        // Savings rate: what's left after expenses
+        const savingsRate = totalIncome > 0 
+            ? Math.max(Math.round(((totalIncome - totalExpenses) / totalIncome) * 100), 0)
+            : 0;
+        const spendingRate = 100 - savingsRate;
         return [
-            { name: 'Income', value: incomeRatio, color: '#3B82F6' },
-            { name: 'Expenses', value: 100 - incomeRatio, color: '#E5E7EB' },
+            { name: 'Savings', value: savingsRate, color: '#3B82F6' },
+            { name: 'Spending', value: spendingRate, color: '#E5E7EB' },
         ];
     }, [totalIncome, totalExpenses]);
 
@@ -706,10 +723,10 @@ const Budgeting = () => {
                                             </PieChart>
                                         </ResponsiveContainer>
                                         <div className="absolute inset-0 flex flex-col items-center justify-center">
-                                            <span className="text-xs text-gray-400">Income</span>
+                                            <span className="text-xs text-gray-400">Savings</span>
                                             <span className="text-lg font-bold text-gray-800">{ratioBudgetData[0]?.value || 0}%</span>
                                             <span className="text-[10px] text-gray-400">{ratioBudgetData[1]?.value || 0}%</span>
-                                            <span className="text-[10px] text-gray-400">Expenses</span>
+                                            <span className="text-[10px] text-gray-400">Spending</span>
                                         </div>
                                     </div>
                                 </div>

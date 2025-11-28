@@ -144,39 +144,52 @@ const FinancialGoals = () => {
     // Goals Data from API
     const goalsData = useMemo(() => {
         if (!goals.length) return [];
-        return goals.slice(0, 4).map((goal, index) => ({
-            name: goal.name,
-            amount: goal.targetAmount,
-            color: goalColors[index % goalColors.length],
-            progress: goal.targetAmount > 0 ? Math.round((goal.currentAmount / goal.targetAmount) * 100) : 0
-        }));
+        return goals.slice(0, 4).map((goal, index) => {
+            const target = goal.targetAmount || 0;
+            const current = goal.currentAmount || 0;
+            return {
+                name: goal.name || 'Unnamed Goal',
+                amount: target,
+                color: goalColors[index % goalColors.length],
+                progress: target > 0 ? Math.min(Math.round((current / target) * 100), 100) : 0
+            };
+        });
     }, [goals]);
 
     const totalGoalAmount = goalsSummary?.totalTargetAmount || 
-        goals.reduce((sum, g) => sum + g.targetAmount, 0);
+        goals.reduce((sum, g) => sum + (g.targetAmount || 0), 0);
+    const totalCurrentAmount = goals.reduce((sum, g) => sum + (g.currentAmount || 0), 0);
     const overallProgress = goalsSummary?.averageProgress || 
-        (totalGoalAmount > 0 ? Math.round((goals.reduce((sum, g) => sum + g.currentAmount, 0) / totalGoalAmount) * 100) : 0);
+        (totalGoalAmount > 0 ? Math.min(Math.round((totalCurrentAmount / totalGoalAmount) * 100), 100) : 0);
 
-    // Distribution Data from API
+    // Distribution Data from API - shows how total goal target is distributed across goals
     const distributionData = useMemo(() => {
         if (!goals.length) return [];
-        const total = goals.reduce((sum, g) => sum + g.targetAmount, 0);
+        const total = goals.reduce((sum, g) => sum + (g.targetAmount || 0), 0);
+        if (total === 0) return [];
         const colors = ['#3B82F6', '#06B6D4', '#8B5CF6', '#EC4899', '#10B981', '#F59E0B'];
-        return goals.slice(0, 4).map((goal, index) => ({
-            name: goal.name,
-            value: Math.round((goal.targetAmount / total) * 100),
-            color: colors[index % colors.length]
-        }));
+        return goals.slice(0, 4).map((goal, index) => {
+            const targetAmount = goal.targetAmount || 0;
+            return {
+                name: goal.name || 'Unnamed Goal',
+                value: Math.round((targetAmount / total) * 100),
+                color: colors[index % colors.length]
+            };
+        });
     }, [goals]);
 
-    // Goal Management Data (Radar Chart) from API
+    // Goal Management Data (Radar Chart) from API - shows current progress vs target
     const goalManagementData = useMemo(() => {
         if (!goals.length) return [];
-        return goals.slice(0, 4).map(goal => ({
-            goal: goal.name.substring(0, 10),
-            finish: goal.targetAmount > 0 ? Math.round((goal.currentAmount / goal.targetAmount) * 100) : 0,
-            start: 100
-        }));
+        return goals.slice(0, 4).map(goal => {
+            const target = goal.targetAmount || 0;
+            const current = goal.currentAmount || 0;
+            return {
+                goal: (goal.name || 'Goal').substring(0, 10),
+                finish: target > 0 ? Math.min(Math.round((current / target) * 100), 100) : 0,
+                start: 100  // Target is always 100%
+            };
+        });
     }, [goals]);
 
     // Monthly Plan Data (simulated based on goals)
@@ -191,16 +204,22 @@ const FinancialGoals = () => {
         });
     }, [goals, overallProgress]);
 
-    // Implementation Data from API
+    // Implementation Data from API - shows contribution history per goal
     const implementationData = useMemo(() => {
         if (!goals.length) return [];
         return goals.slice(0, 4).map((goal, index) => {
             const contributions = goal.contributions || [];
-            const segments = contributions.slice(-3).map(c => c.amount);
+            const currentAmount = goal.currentAmount || 0;
+            // Get last 3 contributions or distribute current amount into 3 parts if no contributions
+            let segments = contributions.slice(-3).map(c => c.amount || 0);
+            if (segments.length === 0 && currentAmount > 0) {
+                // If no contributions but has current amount, show as single segment
+                segments = [currentAmount, 0, 0];
+            }
             while (segments.length < 3) segments.unshift(0);
             return {
-                name: goal.name,
-                amount: goal.currentAmount,
+                name: goal.name || 'Unnamed Goal',
+                amount: currentAmount,
                 segments
             };
         });

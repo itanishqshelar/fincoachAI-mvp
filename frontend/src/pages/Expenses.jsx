@@ -528,9 +528,9 @@ const Expenses = () => {
                                 {/* Ratio Costs */}
                                 <div className="mt-6 pt-4 border-t border-gray-100">
                                     <div className="flex items-center justify-between">
-                                        <h4 className="text-sm font-semibold text-gray-700">Ratio Costs</h4>
+                                        <h4 className="text-sm font-semibold text-gray-700">Fixed Cost Ratio</h4>
                                         <div className="flex items-center gap-2">
-                                            <span className="text-xs text-gray-500">32%</span>
+                                            <span className="text-xs text-gray-500">{100 - ratioCostsPercent}% variable</span>
                                             <div className="relative w-14 h-14">
                                                 <svg className="w-14 h-14 transform -rotate-90">
                                                     <circle cx="28" cy="28" r="22" stroke="#E5E7EB" strokeWidth="5" fill="none" />

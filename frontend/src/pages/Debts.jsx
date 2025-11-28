@@ -162,19 +162,79 @@ const Debts = () => {
     }, [fetchDebtData]);
 
     // Debt summary values from API
-    const totalDebtAmount = debtSummary?.totalAmount || 0;
-    const repaymentAmount = (debtSummary?.totalAmount || 0) - (debtSummary?.totalRemaining || 0);
-    const repaymentPercent = totalDebtAmount > 0 ? Math.round((repaymentAmount / totalDebtAmount) * 100) : 0;
+    const totalDebtAmount = debtSummary?.totalDebt || 0;
+    const totalPrincipal = debtSummary?.totalPrincipal || 0;
+    const repaymentAmount = debtSummary?.totalPaid || 0;
+    const repaymentPercent = totalPrincipal > 0 ? Math.round((repaymentAmount / totalPrincipal) * 100) : 0;
+    const creditUtilization = parseFloat(debtSummary?.creditUtilization) || 0;
+    const averageInterestRate = parseFloat(debtSummary?.averageInterestRate) || 0;
+
+    // Calculate CIBIL Credit Score based on Indian parameters
+    // CIBIL score ranges: 300-900
+    // Factors: Payment history (35%), Credit utilization (30%), Credit age (15%), Credit mix (10%), New credit (10%)
+    const calculateCreditScore = useMemo(() => {
+        // Base score
+        let score = 750;
+        
+        // Payment history factor (35%) - based on repayment percentage
+        // Good repayment history increases score
+        const paymentHistoryImpact = repaymentPercent >= 90 ? 50 : 
+                                     repaymentPercent >= 70 ? 30 :
+                                     repaymentPercent >= 50 ? 10 :
+                                     repaymentPercent >= 30 ? -20 : -50;
+        
+        // Credit utilization factor (30%) - lower is better
+        // Under 30% is ideal for credit cards
+        const utilizationImpact = creditUtilization <= 10 ? 40 :
+                                  creditUtilization <= 30 ? 20 :
+                                  creditUtilization <= 50 ? 0 :
+                                  creditUtilization <= 75 ? -30 : -60;
+        
+        // Debt-to-income indicator (using total debt vs typical income)
+        // Lower debt relative to typical middle-class income is better
+        const debtLevel = totalDebtAmount;
+        const debtImpact = debtLevel < 100000 ? 30 :
+                          debtLevel < 500000 ? 15 :
+                          debtLevel < 2000000 ? 0 :
+                          debtLevel < 5000000 ? -20 : -40;
+        
+        // Credit mix factor - having different types of credit is good
+        const creditTypes = debtSummary?.byType?.length || 0;
+        const mixImpact = creditTypes >= 3 ? 20 : creditTypes >= 2 ? 10 : 0;
+        
+        // Interest rate factor - higher rates may indicate risk
+        const rateImpact = averageInterestRate < 10 ? 15 :
+                          averageInterestRate < 15 ? 5 :
+                          averageInterestRate < 20 ? -10 : -25;
+        
+        score += paymentHistoryImpact + utilizationImpact + debtImpact + mixImpact + rateImpact;
+        
+        // Clamp score to CIBIL range (300-900)
+        return Math.max(300, Math.min(900, score));
+    }, [repaymentPercent, creditUtilization, totalDebtAmount, debtSummary, averageInterestRate]);
+
+    // Credit score category based on CIBIL standards
+    const getCreditCategory = (score) => {
+        if (score >= 750) return { label: 'Excellent', color: '#10B981', description: 'You have an excellent credit score!' };
+        if (score >= 700) return { label: 'Good', color: '#22C55E', description: 'Your credit score is good.' };
+        if (score >= 650) return { label: 'Fair', color: '#F59E0B', description: 'Your credit score is fair.' };
+        if (score >= 550) return { label: 'Poor', color: '#F97316', description: 'Your credit score needs improvement.' };
+        return { label: 'Very Poor', color: '#EF4444', description: 'Your credit score is very poor.' };
+    };
+
+    const creditScore = calculateCreditScore;
+    const creditCategory = getCreditCategory(creditScore);
 
     // Loan Portfolio Distribution Data from API
     const loanDistributionData = useMemo(() => {
         if (!debtSummary?.byType) return [];
-        const total = debtSummary.byType.reduce((sum, t) => sum + t.totalRemaining, 0);
+        const total = debtSummary.byType.reduce((sum, t) => sum + (t.balance || 0), 0);
+        if (total === 0) return [];
         return debtSummary.byType.map((type, index) => ({
-            name: type._id,
-            value: Math.round((type.totalRemaining / total) * 100),
-            percent: Math.round((type.totalRemaining / total) * 100),
-            color: typeColors[type._id] || Object.values(typeColors)[index % Object.keys(typeColors).length]
+            name: type.type,
+            value: Math.round(((type.balance || 0) / total) * 100),
+            percent: Math.round(((type.balance || 0) / total) * 100),
+            color: typeColors[type.type] || Object.values(typeColors)[index % Object.keys(typeColors).length]
         }));
     }, [debtSummary]);
 
@@ -184,7 +244,7 @@ const Debts = () => {
         const colors = ['#8B5CF6', '#06B6D4', '#EC4899', '#F59E0B', '#10B981'];
         return debts.map((debt, index) => ({
             x: debt.interestRate || 5,
-            y: debt.remainingAmount || 0,
+            y: debt.currentBalance || 0,
             z: debt.minimumPayment || 500,
             name: debt.name,
             color: colors[index % colors.length]
@@ -193,7 +253,7 @@ const Debts = () => {
 
     // Closing Debts Data (simulated daily)
     const closingDebtsData = useMemo(() => {
-        const baseAmount = debtSummary?.totalRemaining || 50000;
+        const baseAmount = debtSummary?.totalDebt || 50000;
         return Array.from({ length: 30 }, (_, i) => ({
             day: i + 1,
             amount: baseAmount - (i * baseAmount * 0.01)
@@ -201,7 +261,7 @@ const Debts = () => {
     }, [debtSummary]);
 
     // Credit funds data
-    const creditFunds = totalDebtAmount;
+    const creditFunds = totalPrincipal;
     const redeemed = repaymentAmount;
     const usedCreditPercent = repaymentPercent;
     const totalBalance = dashboardData?.balance || user?.balance || 0;
@@ -449,7 +509,7 @@ const Debts = () => {
                                                     dataKey="x" 
                                                     name="Interest Rate" 
                                                     unit="%" 
-                                                    domain={[0, 10]}
+                                                    domain={[0, 20]}
                                                     tick={{ fontSize: 10, fill: '#9CA3AF' }}
                                                     axisLine={false}
                                                     tickLine={false}
@@ -512,8 +572,8 @@ const Debts = () => {
                                         </ResponsiveContainer>
                                         <div className="absolute inset-0 flex items-center justify-center">
                                             <div className="text-center">
-                                                <p className="text-xs text-gray-500">Mortgage</p>
-                                                <p className="text-xl font-bold text-gray-800">18%</p>
+                                                <p className="text-xs text-gray-500">{loanDistributionData[0]?.name || 'No Data'}</p>
+                                                <p className="text-xl font-bold text-gray-800">{loanDistributionData[0]?.percent || 0}%</p>
                                             </div>
                                         </div>
                                     </div>
@@ -552,6 +612,129 @@ const Debts = () => {
                                     <div className="flex gap-1">
                                         <div className="w-5 h-5 bg-red-500 rounded-full opacity-80"></div>
                                         <div className="w-5 h-5 bg-yellow-500 rounded-full opacity-80 -ml-2"></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* CIBIL Credit Score Speedometer */}
+                            <div className="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm">
+                                <h3 className="text-base font-bold text-gray-800 mb-2 text-center">CIBIL Credit Score</h3>
+                                <div className="relative flex justify-center">
+                                    {/* Speedometer SVG */}
+                                    <svg width="200" height="120" viewBox="0 0 200 120">
+                                        {/* Background arc segments */}
+                                        <defs>
+                                            <linearGradient id="veryPoorGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                                                <stop offset="0%" stopColor="#EF4444" />
+                                                <stop offset="100%" stopColor="#F97316" />
+                                            </linearGradient>
+                                            <linearGradient id="poorGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                                                <stop offset="0%" stopColor="#F97316" />
+                                                <stop offset="100%" stopColor="#F59E0B" />
+                                            </linearGradient>
+                                            <linearGradient id="fairGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                                                <stop offset="0%" stopColor="#F59E0B" />
+                                                <stop offset="100%" stopColor="#84CC16" />
+                                            </linearGradient>
+                                            <linearGradient id="goodGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                                                <stop offset="0%" stopColor="#84CC16" />
+                                                <stop offset="100%" stopColor="#22C55E" />
+                                            </linearGradient>
+                                            <linearGradient id="excellentGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                                                <stop offset="0%" stopColor="#22C55E" />
+                                                <stop offset="100%" stopColor="#10B981" />
+                                            </linearGradient>
+                                        </defs>
+                                        
+                                        {/* Arc segments - Very Poor (300-549) */}
+                                        <path
+                                            d="M 20 100 A 80 80 0 0 1 52 36"
+                                            fill="none"
+                                            stroke="#EF4444"
+                                            strokeWidth="12"
+                                            strokeLinecap="round"
+                                        />
+                                        {/* Poor (550-649) */}
+                                        <path
+                                            d="M 56 32 A 80 80 0 0 1 100 20"
+                                            fill="none"
+                                            stroke="#F97316"
+                                            strokeWidth="12"
+                                            strokeLinecap="round"
+                                        />
+                                        {/* Fair (650-699) */}
+                                        <path
+                                            d="M 104 20 A 80 80 0 0 1 144 32"
+                                            fill="none"
+                                            stroke="#F59E0B"
+                                            strokeWidth="12"
+                                            strokeLinecap="round"
+                                        />
+                                        {/* Good (700-749) */}
+                                        <path
+                                            d="M 148 36 A 80 80 0 0 1 172 68"
+                                            fill="none"
+                                            stroke="#22C55E"
+                                            strokeWidth="12"
+                                            strokeLinecap="round"
+                                        />
+                                        {/* Excellent (750-900) */}
+                                        <path
+                                            d="M 174 72 A 80 80 0 0 1 180 100"
+                                            fill="none"
+                                            stroke="#10B981"
+                                            strokeWidth="12"
+                                            strokeLinecap="round"
+                                        />
+                                        
+                                        {/* Needle */}
+                                        <g transform={`rotate(${((creditScore - 300) / 600) * 180 - 90}, 100, 100)`}>
+                                            <line x1="100" y1="100" x2="100" y2="35" stroke="#1F2937" strokeWidth="3" strokeLinecap="round" />
+                                            <circle cx="100" cy="100" r="8" fill="#1F2937" />
+                                            <circle cx="100" cy="100" r="4" fill="white" />
+                                        </g>
+                                        
+                                        {/* Score labels */}
+                                        <text x="15" y="115" fontSize="10" fill="#9CA3AF">300</text>
+                                        <text x="175" y="115" fontSize="10" fill="#9CA3AF">900</text>
+                                    </svg>
+                                </div>
+                                
+                                {/* Score Display */}
+                                <div className="text-center mt-2">
+                                    <span className="text-3xl font-bold" style={{ color: creditCategory.color }}>{creditScore}</span>
+                                    <div className="flex items-center justify-center gap-2 mt-1">
+                                        <span 
+                                            className="px-3 py-1 rounded-full text-sm font-semibold text-white"
+                                            style={{ backgroundColor: creditCategory.color }}
+                                        >
+                                            {creditCategory.label}
+                                        </span>
+                                    </div>
+                                    <p className="text-xs text-gray-500 mt-2">{creditCategory.description}</p>
+                                </div>
+                                
+                                {/* Score Range Legend */}
+                                <div className="flex justify-between mt-4 px-2">
+                                    <div className="flex items-center gap-1">
+                                        <div className="w-2 h-2 rounded-full bg-red-500"></div>
+                                        <span className="text-[9px] text-gray-500">Poor</span>
+                                    </div>
+                                    <div className="flex items-center gap-1">
+                                        <div className="w-2 h-2 rounded-full bg-orange-500"></div>
+                                        <span className="text-[9px] text-gray-500">Fair</span>
+                                    </div>
+                                    <div className="flex items-center gap-1">
+                                        <div className="w-2 h-2 rounded-full bg-yellow-500"></div>
+                                        <span className="text-[9px] text-gray-500">Average</span>
+                                    </div>
+                                    <div className="flex items-center gap-1">
+                                        <div className="w-2 h-2 rounded-full bg-green-500"></div>
+                                        <span className="text-[9px] text-gray-500">Good</span>
+                                    </div>
+                                    <div className="flex items-center gap-1">
+                                        <div className="w-2 h-2 rounded-full bg-emerald-500"></div>
+                                        <span className="text-[9px] text-gray-500">Excellent</span>
                                     </div>
                                 </div>
                             </div>

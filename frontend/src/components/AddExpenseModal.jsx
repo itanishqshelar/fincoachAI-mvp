@@ -87,10 +87,15 @@ const AddExpenseModal = ({ isOpen, onClose, onExpenseAdded }) => {
                         >
                             <option value="Food">Food</option>
                             <option value="Transport">Transport</option>
+                            <option value="Housing">Housing</option>
                             <option value="Utilities">Utilities</option>
                             <option value="Entertainment">Entertainment</option>
-                            <option value="Health">Health</option>
+                            <option value="Healthcare">Healthcare</option>
                             <option value="Shopping">Shopping</option>
+                            <option value="Personal">Personal</option>
+                            <option value="Education">Education</option>
+                            <option value="Travel">Travel</option>
+                            <option value="Savings">Savings</option>
                             <option value="Other">Other</option>
                         </select>
                     </div>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -18,6 +18,7 @@ import {
     PolarAngleAxis,
     PolarRadiusAxis,
 } from 'recharts';
+import { goalAPI, dashboardAPI } from '../services/api';
 
 // Icon Components
 const LogoIcon = () => (
@@ -103,62 +104,109 @@ const FinancialGoals = () => {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
     const [isProfileOpen, setIsProfileOpen] = useState(false);
-    const [selectedMonth, setSelectedMonth] = useState('NOV');
+    const [selectedMonth, setSelectedMonth] = useState(() => {
+        const monthNames = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+        return monthNames[new Date().getMonth()];
+    });
+    const [loading, setLoading] = useState(true);
+    const [goals, setGoals] = useState([]);
+    const [goalsSummary, setGoalsSummary] = useState(null);
+    const [dashboardData, setDashboardData] = useState(null);
 
     const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
-    // Goal Decomposition Data (concentric rings)
-    const goalsData = [
-        { name: 'Goal 1', amount: 65000, color: '#EF4444', progress: 90 },
-        { name: 'Goal 2', amount: 77000, color: '#F97316', progress: 75 },
-        { name: 'Goal 3', amount: 58000, color: '#F59E0B', progress: 60 },
-        { name: 'Goal 4', amount: 30000, color: '#3B82F6', progress: 45 },
-    ];
+    const goalColors = ['#EF4444', '#F97316', '#F59E0B', '#3B82F6', '#10B981', '#8B5CF6', '#EC4899'];
 
-    const totalGoalAmount = 230000;
-    const overallProgress = 51;
+    // Fetch goals data
+    const fetchGoalsData = useCallback(async () => {
+        try {
+            setLoading(true);
+            const [goalsRes, summaryRes, dashRes] = await Promise.all([
+                goalAPI.getAll(),
+                goalAPI.getSummary(),
+                dashboardAPI.getOverview()
+            ]);
+            
+            setGoals(goalsRes.data);
+            setGoalsSummary(summaryRes.data);
+            setDashboardData(dashRes.data);
+        } catch (error) {
+            console.error('Error fetching goals data:', error);
+        } finally {
+            setLoading(false);
+        }
+    }, []);
 
-    // Distribution Data (Pie Chart)
-    const distributionData = [
-        { name: 'Goal 1', value: 36, color: '#3B82F6' },
-        { name: 'Goal 2', value: 29, color: '#06B6D4' },
-        { name: 'Goal 3', value: 21, color: '#8B5CF6' },
-        { name: 'Goal 4', value: 14, color: '#EC4899' },
-    ];
+    useEffect(() => {
+        fetchGoalsData();
+    }, [fetchGoalsData]);
 
-    // Goal Management Data (Radar Chart)
-    const goalManagementData = [
-        { goal: 'Goal 1', finish: 90, start: 100 },
-        { goal: 'Goal 2', finish: 75, start: 100 },
-        { goal: 'Goal 3', finish: 60, start: 100 },
-        { goal: 'Goal 4', finish: 80, start: 100 },
-    ];
+    // Goals Data from API
+    const goalsData = useMemo(() => {
+        if (!goals.length) return [];
+        return goals.slice(0, 4).map((goal, index) => ({
+            name: goal.name,
+            amount: goal.targetAmount,
+            color: goalColors[index % goalColors.length],
+            progress: goal.targetAmount > 0 ? Math.round((goal.currentAmount / goal.targetAmount) * 100) : 0
+        }));
+    }, [goals]);
 
-    // Monthly Plan Data
-    const monthlyPlanData = [
-        { month: 'JAN', goal1: 50, goal2: 40, goal3: 30, goal4: 20, factPlan: 55 },
-        { month: 'FEB', goal1: 55, goal2: 45, goal3: 35, goal4: 25, factPlan: 60 },
-        { month: 'MAR', goal1: 60, goal2: 50, goal3: 40, goal4: 30, factPlan: 70 },
-        { month: 'APR', goal1: 65, goal2: 55, goal3: 45, goal4: 35, factPlan: 75 },
-        { month: 'MAY', goal1: 70, goal2: 60, goal3: 50, goal4: 40, factPlan: 80 },
-        { month: 'JUN', goal1: 75, goal2: 65, goal3: 55, goal4: 45, factPlan: 85 },
-        { month: 'JUL', goal1: 70, goal2: 60, goal3: 50, goal4: 40, factPlan: 75 },
-        { month: 'AUG', goal1: 65, goal2: 55, goal3: 45, goal4: 35, factPlan: 70 },
-        { month: 'SEP', goal1: 80, goal2: 70, goal3: 60, goal4: 50, factPlan: 89 },
-        { month: 'OCT', goal1: 75, goal2: 65, goal3: 55, goal4: 45, factPlan: 80 },
-        { month: 'NOV', goal1: 70, goal2: 60, goal3: 50, goal4: 40, factPlan: 75 },
-        { month: 'DEC', goal1: 85, goal2: 75, goal3: 65, goal4: 55, factPlan: 90 },
-    ];
+    const totalGoalAmount = goalsSummary?.totalTargetAmount || 
+        goals.reduce((sum, g) => sum + g.targetAmount, 0);
+    const overallProgress = goalsSummary?.averageProgress || 
+        (totalGoalAmount > 0 ? Math.round((goals.reduce((sum, g) => sum + g.currentAmount, 0) / totalGoalAmount) * 100) : 0);
 
-    // Implementation Data
-    const implementationData = [
-        { name: 'Goal 1', amount: 77000, segments: [30000, 25000, 22000] },
-        { name: 'Goal 2', amount: 65000, segments: [28000, 22000, 15000] },
-        { name: 'Goal 3', amount: 58000, segments: [25000, 18000, 15000] },
-        { name: 'Goal 4', amount: 30000, segments: [15000, 10000, 5000] },
-    ];
+    // Distribution Data from API
+    const distributionData = useMemo(() => {
+        if (!goals.length) return [];
+        const total = goals.reduce((sum, g) => sum + g.targetAmount, 0);
+        const colors = ['#3B82F6', '#06B6D4', '#8B5CF6', '#EC4899', '#10B981', '#F59E0B'];
+        return goals.slice(0, 4).map((goal, index) => ({
+            name: goal.name,
+            value: Math.round((goal.targetAmount / total) * 100),
+            color: colors[index % colors.length]
+        }));
+    }, [goals]);
 
-    const totalBalance = 614600;
+    // Goal Management Data (Radar Chart) from API
+    const goalManagementData = useMemo(() => {
+        if (!goals.length) return [];
+        return goals.slice(0, 4).map(goal => ({
+            goal: goal.name.substring(0, 10),
+            finish: goal.targetAmount > 0 ? Math.round((goal.currentAmount / goal.targetAmount) * 100) : 0,
+            start: 100
+        }));
+    }, [goals]);
+
+    // Monthly Plan Data (simulated based on goals)
+    const monthlyPlanData = useMemo(() => {
+        return months.map((month, idx) => {
+            const base = { month };
+            goals.slice(0, 4).forEach((goal, gIdx) => {
+                base[`goal${gIdx + 1}`] = Math.min(100, Math.round((goal.currentAmount / goal.targetAmount) * 100) + (idx * 5) - 30);
+            });
+            base.factPlan = Math.round(overallProgress + (idx - 5) * 3);
+            return base;
+        });
+    }, [goals, overallProgress]);
+
+    // Implementation Data from API
+    const implementationData = useMemo(() => {
+        if (!goals.length) return [];
+        return goals.slice(0, 4).map((goal, index) => {
+            const contributions = goal.contributions || [];
+            const segments = contributions.slice(-3).map(c => c.amount);
+            while (segments.length < 3) segments.unshift(0);
+            return {
+                name: goal.name,
+                amount: goal.currentAmount,
+                segments
+            };
+        });
+    }, [goals]);
+
+    const totalBalance = dashboardData?.balance || user?.balance || 0;
 
     const handleLogout = () => {
         logout();

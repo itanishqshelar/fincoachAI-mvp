@@ -1,8 +1,9 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import AddExpenseModal from '../components/AddExpenseModal';
+import { dashboardAPI, expenseAPI, investmentAPI, debtAPI, goalAPI } from '../services/api';
 import {
     Tooltip,
     Legend,
@@ -126,103 +127,149 @@ const Dashboard = () => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [isProfileOpen, setIsProfileOpen] = useState(false);
-    const [selectedMonth, setSelectedMonth] = useState('NOVEMBER');
+    const [selectedMonth, setSelectedMonth] = useState(() => {
+        const monthNames = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+        return monthNames[new Date().getMonth()];
+    });
+    const [dashboardData, setDashboardData] = useState(null);
+    const [investmentsSummary, setInvestmentsSummary] = useState(null);
+    const [debtsSummary, setDebtsSummary] = useState(null);
+    const [goalsSummary, setGoalsSummary] = useState(null);
 
-    // Sample data for charts (will be replaced with real data)
     const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-    
-    const incomeExpenseData = [
-        { month: 'JAN', income: 22000, expenses: 18000 },
-        { month: 'FEB', income: 24000, expenses: 20000 },
-        { month: 'MAR', income: 23000, expenses: 19000 },
-        { month: 'APR', income: 26000, expenses: 22000 },
-        { month: 'MAY', income: 28000, expenses: 25000 },
-        { month: 'JUN', income: 32000, expenses: 28000 },
-        { month: 'JUL', income: 30000, expenses: 26000 },
-        { month: 'AUG', income: 31000, expenses: 27000 },
-        { month: 'SEP', income: 33000, expenses: 29000 },
-        { month: 'OCT', income: 35000, expenses: 30000 },
-        { month: 'NOV', income: 34000, expenses: 31000 },
-        { month: 'DEC', income: 36000, expenses: 32000 },
-    ];
-
-    // Budget Plan Data
-    const budgetData = [
-        { name: 'Used', value: 80, color: '#F97316' },
-        { name: 'Remaining', value: 20, color: '#E5E7EB' },
-    ];
-
-    // Investments Data
-    const investmentsData = [
-        { name: 'Business', value: 35, color: '#8B5CF6' },
-        { name: 'Securities', value: 25, color: '#EC4899' },
-        { name: 'Gold', value: 20, color: '#F59E0B' },
-        { name: 'Real Estate', value: 15, color: '#10B981' },
-        { name: 'Crypto', value: 5, color: '#3B82F6' },
-    ];
-
-    // Debts Data
-    const debtsData = [
-        { name: 'Mortgage', value: 60, color: '#06B6D4' },
-        { name: 'Car Loan', value: 25, color: '#8B5CF6' },
-        { name: 'Credit Card', value: 15, color: '#F97316' },
-    ];
-
-    // Financial Goals Data
-    const goalsData = [
-        { name: 'Goal 1', value: 90, color: '#EF4444' },
-        { name: 'Goal 2', value: 70, color: '#F97316' },
-        { name: 'Goal 3', value: 50, color: '#EAB308' },
-        { name: 'Goal 4', value: 30, color: '#F97316' },
-    ];
 
     // Fetch Data
-    const fetchData = async () => {
+    const fetchData = useCallback(async () => {
         try {
+            setLoading(true);
             const config = {
                 headers: {
                     Authorization: `Bearer ${user.token}`,
                 },
             };
 
-            // Process autopays first to ensure data is up to date
+            // Process autopays first
             await axios.post('http://localhost:5000/api/autopay/process', {}, config);
 
-            const [expenseRes, finRes] = await Promise.all([
-                axios.get('http://localhost:5000/api/expenses', config),
-                axios.get('http://localhost:5000/api/users/financial-settings', config)
+            const [dashRes, expenseRes, finRes, investRes, debtRes, goalRes] = await Promise.all([
+                dashboardAPI.getOverview(),
+                expenseAPI.getAll(),
+                axios.get('http://localhost:5000/api/users/financial-settings', config),
+                investmentAPI.getPortfolioSummary(),
+                debtAPI.getSummary(),
+                goalAPI.getSummary()
             ]);
+            
+            setDashboardData(dashRes.data);
             setExpenses(expenseRes.data);
             setFinancials(finRes.data);
+            setInvestmentsSummary(investRes.data);
+            setDebtsSummary(debtRes.data);
+            setGoalsSummary(goalRes.data);
             setLoading(false);
         } catch (error) {
             console.error('Error fetching data:', error);
             setLoading(false);
         }
-    };
+    }, [user]);
 
     useEffect(() => {
         if (user) {
             fetchData();
         }
-    }, [user]);
+    }, [user, fetchData]);
+
+    // Generate income expense data from dashboard
+    const incomeExpenseData = useMemo(() => {
+        if (dashboardData?.monthlyTrends) {
+            return dashboardData.monthlyTrends.map(trend => ({
+                month: trend.month.split('-')[1] ? months[parseInt(trend.month.split('-')[1]) - 1] : trend.month,
+                income: trend.income || 0,
+                expenses: trend.expenses || 0
+            }));
+        }
+        // Fallback data
+        return months.map((month, index) => ({
+            month,
+            income: 20000 + Math.random() * 15000,
+            expenses: 15000 + Math.random() * 10000
+        }));
+    }, [dashboardData]);
+
+    // Investment pie data
+    const investmentsData = useMemo(() => {
+        if (investmentsSummary?.byType) {
+            const colors = ['#8B5CF6', '#EC4899', '#F59E0B', '#10B981', '#3B82F6', '#EF4444', '#06B6D4', '#6366F1'];
+            return investmentsSummary.byType.map((inv, index) => ({
+                name: inv._id,
+                value: Math.round((inv.currentValue / investmentsSummary.totalValue) * 100) || 0,
+                color: colors[index % colors.length]
+            }));
+        }
+        return [
+            { name: 'Stocks', value: 35, color: '#8B5CF6' },
+            { name: 'Mutual Funds', value: 25, color: '#EC4899' },
+            { name: 'Gold', value: 20, color: '#F59E0B' },
+            { name: 'Real Estate', value: 15, color: '#10B981' },
+            { name: 'Crypto', value: 5, color: '#3B82F6' },
+        ];
+    }, [investmentsSummary]);
+
+    // Debts data
+    const debtsData = useMemo(() => {
+        if (debtsSummary?.byType) {
+            const colors = ['#06B6D4', '#8B5CF6', '#F97316', '#EF4444', '#10B981'];
+            const total = debtsSummary.byType.reduce((sum, d) => sum + d.totalRemaining, 0);
+            return debtsSummary.byType.map((debt, index) => ({
+                name: debt._id,
+                value: Math.round((debt.totalRemaining / total) * 100) || 0,
+                color: colors[index % colors.length]
+            }));
+        }
+        return [
+            { name: 'Mortgage', value: 60, color: '#06B6D4' },
+            { name: 'Car Loan', value: 25, color: '#8B5CF6' },
+            { name: 'Credit Card', value: 15, color: '#F97316' },
+        ];
+    }, [debtsSummary]);
+
+    // Goals data
+    const goalsData = useMemo(() => {
+        if (goalsSummary?.goals) {
+            const colors = ['#EF4444', '#F97316', '#EAB308', '#10B981'];
+            return goalsSummary.goals.slice(0, 4).map((goal, index) => ({
+                name: goal.name,
+                value: goal.percentComplete || 0,
+                color: colors[index % colors.length]
+            }));
+        }
+        return [
+            { name: 'Goal 1', value: 90, color: '#EF4444' },
+            { name: 'Goal 2', value: 70, color: '#F97316' },
+            { name: 'Goal 3', value: 50, color: '#EAB308' },
+            { name: 'Goal 4', value: 30, color: '#F97316' },
+        ];
+    }, [goalsSummary]);
+
+    // Budget data (used budget percentage)
+    const budgetUsedPercent = dashboardData?.budgetUtilization || 80;
 
     const handleLogout = () => {
         logout();
         navigate('/login');
     };
 
-    // Calculate Totals
+    // Calculate Totals from API data
     const totalSpending = useMemo(() => 
         expenses.reduce((acc, item) => acc + item.amount, 0), 
         [expenses]
     );
     
-    const totalBalance = financials.balance;
-    const totalIncome = financials.monthlyIncome || 45000;
-    const totalInvestments = 89000;
-    const totalDebts = 66942;
-    const savingsGoalPercent = 30;
+    const totalBalance = dashboardData?.balance || financials.balance || 0;
+    const totalIncome = dashboardData?.totalIncome || financials.monthlyIncome || 0;
+    const totalInvestments = investmentsSummary?.totalValue || 0;
+    const totalDebts = debtsSummary?.totalRemaining || 0;
+    const savingsGoalPercent = goalsSummary?.averageProgress || 30;
 
     // Calculate income ratio
     const incomeRatio = totalIncome > 0 ? Math.round((totalIncome / (totalIncome + totalSpending)) * 100) : 56;
@@ -638,10 +685,10 @@ const Dashboard = () => {
                             <h3 className="text-lg font-bold text-gray-800 mb-4">Budget Plan</h3>
                             <div className="flex items-center justify-center">
                                 <div className="relative">
-                                    <CircularProgress percent={80} size={140} strokeWidth={14} color="#F97316" />
+                                    <CircularProgress percent={budgetUsedPercent} size={140} strokeWidth={14} color="#F97316" />
                                     <div className="absolute inset-0 flex flex-col items-center justify-center">
                                         <span className="text-xs text-gray-400">Used Budget</span>
-                                        <span className="text-2xl font-bold text-gray-800">80%</span>
+                                        <span className="text-2xl font-bold text-gray-800">{budgetUsedPercent}%</span>
                                     </div>
                                 </div>
                             </div>

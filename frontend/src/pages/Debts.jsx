@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -16,6 +16,7 @@ import {
     Scatter,
     ZAxis,
 } from 'recharts';
+import { debtAPI, dashboardAPI } from '../services/api';
 
 // Icon Components
 const LogoIcon = () => (
@@ -113,45 +114,97 @@ const Debts = () => {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
     const [isProfileOpen, setIsProfileOpen] = useState(false);
-    const [selectedMonth, setSelectedMonth] = useState('NOV');
+    const [selectedMonth, setSelectedMonth] = useState(() => {
+        const monthNames = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+        return monthNames[new Date().getMonth()];
+    });
     const [calendarDate, setCalendarDate] = useState(new Date());
+    const [loading, setLoading] = useState(true);
+    const [debts, setDebts] = useState([]);
+    const [debtSummary, setDebtSummary] = useState(null);
+    const [dashboardData, setDashboardData] = useState(null);
 
     const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
     const fullMonths = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-    // Debt summary values
-    const totalDebtAmount = 53868;
-    const repaymentAmount = 49132;
-    const repaymentPercent = 48;
+    const typeColors = {
+        'Mortgage': '#06B6D4',
+        'Credit Card': '#10B981',
+        'Personal Loan': '#F59E0B',
+        'Car Loan': '#EC4899',
+        'Student Loan': '#8B5CF6',
+        'Business Loan': '#3B82F6',
+        'Other': '#6366F1'
+    };
 
-    // Loan Portfolio Distribution Data (Pie Chart)
-    const loanDistributionData = [
-        { name: 'Mortgage', value: 48, percent: 18, color: '#06B6D4' },
-        { name: 'Credit Card', value: 17, percent: 17, color: '#10B981' },
-        { name: 'Car Leasing', value: 10, percent: 10, color: '#F59E0B' },
-        { name: 'Consumer Credit', value: 7, percent: 7, color: '#EC4899' },
-    ];
+    // Fetch debt data
+    const fetchDebtData = useCallback(async () => {
+        try {
+            setLoading(true);
+            const [debtRes, summaryRes, dashRes] = await Promise.all([
+                debtAPI.getAll(),
+                debtAPI.getSummary(),
+                dashboardAPI.getOverview()
+            ]);
+            
+            setDebts(debtRes.data);
+            setDebtSummary(summaryRes.data);
+            setDashboardData(dashRes.data);
+        } catch (error) {
+            console.error('Error fetching debt data:', error);
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        fetchDebtData();
+    }, [fetchDebtData]);
+
+    // Debt summary values from API
+    const totalDebtAmount = debtSummary?.totalAmount || 0;
+    const repaymentAmount = (debtSummary?.totalAmount || 0) - (debtSummary?.totalRemaining || 0);
+    const repaymentPercent = totalDebtAmount > 0 ? Math.round((repaymentAmount / totalDebtAmount) * 100) : 0;
+
+    // Loan Portfolio Distribution Data from API
+    const loanDistributionData = useMemo(() => {
+        if (!debtSummary?.byType) return [];
+        const total = debtSummary.byType.reduce((sum, t) => sum + t.totalRemaining, 0);
+        return debtSummary.byType.map((type, index) => ({
+            name: type._id,
+            value: Math.round((type.totalRemaining / total) * 100),
+            percent: Math.round((type.totalRemaining / total) * 100),
+            color: typeColors[type._id] || Object.values(typeColors)[index % Object.keys(typeColors).length]
+        }));
+    }, [debtSummary]);
 
     // Bubble chart data for debt vs interest rate
-    const debtBubbleData = [
-        { x: 3, y: 18000, z: 1500, name: 'Mortgage', color: '#8B5CF6' },
-        { x: 5, y: 16000, z: 1200, name: 'Car Loan', color: '#06B6D4' },
-        { x: 6, y: 10000, z: 800, name: 'Personal', color: '#8B5CF6' },
-        { x: 7, y: 8000, z: 600, name: 'Credit Card', color: '#9CA3AF' },
-    ];
+    const debtBubbleData = useMemo(() => {
+        if (!debts.length) return [];
+        const colors = ['#8B5CF6', '#06B6D4', '#EC4899', '#F59E0B', '#10B981'];
+        return debts.map((debt, index) => ({
+            x: debt.interestRate || 5,
+            y: debt.remainingAmount || 0,
+            z: debt.minimumPayment || 500,
+            name: debt.name,
+            color: colors[index % colors.length]
+        }));
+    }, [debts]);
 
-    // Closing Debts Data (Daily)
-    const closingDebtsData = Array.from({ length: 30 }, (_, i) => ({
-        day: i + 1,
-        amount: Math.floor(Math.random() * 15000) + 40000,
-    }));
+    // Closing Debts Data (simulated daily)
+    const closingDebtsData = useMemo(() => {
+        const baseAmount = debtSummary?.totalRemaining || 50000;
+        return Array.from({ length: 30 }, (_, i) => ({
+            day: i + 1,
+            amount: baseAmount - (i * baseAmount * 0.01)
+        }));
+    }, [debtSummary]);
 
     // Credit funds data
-    const creditFunds = 53868;
-    const redeemed = 49132;
-    const usedCreditPercent = 52;
-
-    const totalBalance = 541100;
+    const creditFunds = totalDebtAmount;
+    const redeemed = repaymentAmount;
+    const usedCreditPercent = repaymentPercent;
+    const totalBalance = dashboardData?.balance || user?.balance || 0;
 
     const handleLogout = () => {
         logout();

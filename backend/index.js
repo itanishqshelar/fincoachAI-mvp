@@ -51,6 +51,11 @@ const aiRoutes = require('./routes/aiRoutes');
 const budgetRoutes = require('./routes/budgetRoutes');
 const autopayRoutes = require('./routes/autopayRoutes');
 const authRoutes = require('./routes/authRoutes');
+const incomeRoutes = require('./routes/incomeRoutes');
+const investmentRoutes = require('./routes/investmentRoutes');
+const debtRoutes = require('./routes/debtRoutes');
+const goalRoutes = require('./routes/goalRoutes');
+const dashboardRoutes = require('./routes/dashboardRoutes');
 
 // Routes
 app.use('/api/users', userRoutes);
@@ -59,6 +64,11 @@ app.use('/api/ai', aiRoutes);
 app.use('/api/budgets', budgetRoutes);
 app.use('/api/autopay', autopayRoutes);
 app.use('/api/auth', authRoutes);
+app.use('/api/income', incomeRoutes);
+app.use('/api/investments', investmentRoutes);
+app.use('/api/debts', debtRoutes);
+app.use('/api/goals', goalRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 
 app.get('/', (req, res) => {
     res.send('API is running...');

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -12,9 +12,10 @@ import {
     YAxis,
     CartesianGrid,
     Tooltip,
-    ComposedChart,
-    Line,
+    AreaChart,
+    Area,
 } from 'recharts';
+import { investmentAPI, dashboardAPI } from '../services/api';
 
 // Icon Components
 const LogoIcon = () => (
@@ -112,60 +113,114 @@ const Investments = () => {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
     const [isProfileOpen, setIsProfileOpen] = useState(false);
-    const [selectedMonth, setSelectedMonth] = useState('NOV');
+    const [selectedMonth, setSelectedMonth] = useState(() => {
+        const monthNames = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+        return monthNames[new Date().getMonth()];
+    });
     const [calendarDate, setCalendarDate] = useState(new Date());
+    const [loading, setLoading] = useState(true);
+    const [investments, setInvestments] = useState([]);
+    const [portfolioSummary, setPortfolioSummary] = useState(null);
+    const [performanceData, setPerformanceData] = useState([]);
+    const [dashboardData, setDashboardData] = useState(null);
 
     const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
     const fullMonths = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-    // Investment Portfolio Data (Pie Chart)
-    const portfolioData = [
-        { name: 'Business', value: 25, color: '#3B82F6' },
-        { name: 'Securities', value: 24, color: '#8B5CF6' },
-        { name: 'Gold', value: 15, color: '#F59E0B' },
-        { name: 'Real Estate', value: 26, color: '#EC4899' },
-        { name: 'Cryptocurrency', value: 10, color: '#F97316' },
-    ];
+    const typeColors = {
+        'Stocks': '#3B82F6',
+        'Mutual Funds': '#8B5CF6',
+        'ETF': '#EC4899',
+        'Crypto': '#F97316',
+        'Bonds': '#10B981',
+        'Real Estate': '#06B6D4',
+        'Gold': '#F59E0B',
+        'Fixed Deposit': '#14B8A6',
+        'Other': '#6366F1'
+    };
 
-    // Monthly Performance Data (Waterfall/Bar Chart)
-    const monthlyPerformanceData = [
-        { month: 'JAN', value: 117000, change: 0, isPositive: true },
-        { month: 'FEB', value: 15000, change: 15000, isPositive: true },
-        { month: 'MAR', value: 32000, change: 32000, isPositive: true },
-        { month: 'APR', value: -15000, change: -15000, isPositive: false },
-        { month: 'MAY', value: 27000, change: 27000, isPositive: true },
-        { month: 'JUN', value: -55000, change: -55000, isPositive: false },
-        { month: 'JUL', value: -17000, change: -17000, isPositive: false },
-        { month: 'AUG', value: -8000, change: -8000, isPositive: false },
-        { month: 'SEP', value: 32000, change: 32000, isPositive: true },
-        { month: 'OCT', value: -15000, change: -15000, isPositive: false },
-        { month: 'NOV', value: 30000, change: 30000, isPositive: true },
-        { month: 'DEC', value: 42000, change: 42000, isPositive: true },
-        { month: 'Total', value: 182000, change: 182000, isPositive: true, isTotal: true },
-    ];
+    // Fetch investment data
+    const fetchInvestmentData = useCallback(async () => {
+        try {
+            setLoading(true);
+            const [investRes, portfolioRes, perfRes, dashRes] = await Promise.all([
+                investmentAPI.getAll(),
+                investmentAPI.getPortfolioSummary(),
+                investmentAPI.getPerformance(12),
+                dashboardAPI.getOverview()
+            ]);
+            
+            setInvestments(investRes.data);
+            setPortfolioSummary(portfolioRes.data);
+            setPerformanceData(perfRes.data);
+            setDashboardData(dashRes.data);
+        } catch (error) {
+            console.error('Error fetching investment data:', error);
+        } finally {
+            setLoading(false);
+        }
+    }, []);
 
-    // Portfolio Capitalization Data (Daily)
-    const capitalizationData = Array.from({ length: 31 }, (_, i) => ({
-        day: i + 1,
-        value: Math.floor(Math.random() * 40000) + 60000,
-        top: Math.floor(Math.random() * 20000) + 100000,
-    }));
+    useEffect(() => {
+        fetchInvestmentData();
+    }, [fetchInvestmentData]);
+
+    // Investment Portfolio Data from API
+    const portfolioData = useMemo(() => {
+        if (!portfolioSummary?.byType) return [];
+        const total = portfolioSummary.byType.reduce((sum, t) => sum + t.currentValue, 0);
+        return portfolioSummary.byType.map((type, index) => ({
+            name: type._id,
+            value: Math.round((type.currentValue / total) * 100),
+            color: typeColors[type._id] || Object.values(typeColors)[index % Object.keys(typeColors).length]
+        }));
+    }, [portfolioSummary]);
+
+    // Monthly Performance Data
+    const monthlyPerformanceData = useMemo(() => {
+        if (!performanceData?.monthlyReturns) {
+            // Fallback data
+            return months.map((month, i) => ({
+                month,
+                value: Math.random() * 50000 - 20000,
+                isPositive: Math.random() > 0.4
+            }));
+        }
+        return performanceData.monthlyReturns.map(m => ({
+            month: m.month.split('-')[1] ? months[parseInt(m.month.split('-')[1]) - 1] : m.month,
+            value: m.return || 0,
+            isPositive: (m.return || 0) >= 0
+        }));
+    }, [performanceData]);
+
+    // Portfolio Capitalization Data (Daily simulation)
+    const capitalizationData = useMemo(() => {
+        const baseValue = portfolioSummary?.totalValue || 100000;
+        return Array.from({ length: 31 }, (_, i) => ({
+            day: i + 1,
+            value: baseValue + (Math.random() - 0.5) * baseValue * 0.1,
+            top: baseValue * 1.1
+        }));
+    }, [portfolioSummary]);
 
     // Profit Portfolio Data
-    const profitData = [
-        { name: 'Price', value: 91, color: '#10B981' },
-        { name: 'Drawdown', value: 9, color: '#EF4444' },
-    ];
+    const profitData = useMemo(() => {
+        const profitPercent = portfolioSummary?.totalProfitLossPercent || 0;
+        const pricePercent = profitPercent >= 0 ? Math.abs(profitPercent) : 100 - Math.abs(profitPercent);
+        const drawdownPercent = 100 - pricePercent;
+        return [
+            { name: 'Price', value: Math.max(0, pricePercent), color: '#10B981' },
+            { name: 'Drawdown', value: Math.max(0, drawdownPercent), color: '#EF4444' }
+        ];
+    }, [portfolioSummary]);
 
-    // Summary values
-    const startPrice = 117000;
-    const priceChange = 27000;
-    const priceChangePercent = 34;
-    const tvl = 106000;
-    const tvlChangePercent = -9.4;
-    const totalPortfolioValue = 106000;
-    const totalBalance = 770400;
-    const profitPercent = -9;
+    // Summary values from API
+    const totalPortfolioValue = portfolioSummary?.totalValue || 0;
+    const totalPurchasePrice = portfolioSummary?.totalPurchasePrice || 0;
+    const priceChange = portfolioSummary?.totalProfitLoss || 0;
+    const priceChangePercent = portfolioSummary?.totalProfitLossPercent || 0;
+    const totalBalance = dashboardData?.balance || user?.balance || 0;
+    const profitPercent = Math.round(priceChangePercent);
 
     const handleLogout = () => {
         logout();

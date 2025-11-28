@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -13,6 +13,7 @@ import {
     CartesianGrid,
     Tooltip,
 } from 'recharts';
+import { expenseAPI, dashboardAPI } from '../services/api';
 
 // Icon Components
 const LogoIcon = () => (
@@ -110,107 +111,121 @@ const Expenses = () => {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
     const [isProfileOpen, setIsProfileOpen] = useState(false);
-    const [selectedMonth, setSelectedMonth] = useState('NOV');
+    const [selectedMonth, setSelectedMonth] = useState(() => {
+        const monthNames = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+        return monthNames[new Date().getMonth()];
+    });
     const [calendarDate, setCalendarDate] = useState(new Date());
+    const [loading, setLoading] = useState(true);
+    const [expenseStats, setExpenseStats] = useState(null);
+    const [costRanking, setCostRanking] = useState([]);
+    const [dashboardData, setDashboardData] = useState(null);
 
     const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
     const fullMonths = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-    // Cost Ranking Data (horizontal bars)
-    const costRankingData = [
-        { name: 'Holidays', amount: 2340, color: '#F97316' },
-        { name: 'Loans', amount: 2100, color: '#F97316' },
-        { name: 'Food', amount: 1950, color: '#F97316' },
-        { name: 'Utility Payments', amount: 1800, color: '#8B5CF6' },
-        { name: 'Hairdresser', amount: 1650, color: '#8B5CF6' },
-        { name: 'Restaurants', amount: 1500, color: '#8B5CF6' },
-        { name: 'Unexpected expenses', amount: 1400, color: '#3B82F6' },
-        { name: 'Travel transport', amount: 1300, color: '#3B82F6' },
-        { name: 'Furniture & utensils', amount: 1200, color: '#3B82F6' },
-        { name: 'Snacks on the way', amount: 1100, color: '#06B6D4' },
-        { name: 'Cosmetics & perfum', amount: 1000, color: '#06B6D4' },
-        { name: 'Clothing & footwear', amount: 950, color: '#06B6D4' },
-        { name: 'Fuel', amount: 900, color: '#10B981' },
-        { name: 'Gotheli', amount: 850, color: '#10B981' },
-        { name: 'Insurance', amount: 800, color: '#10B981' },
-        { name: 'Alcohol', amount: 750, color: '#EAB308' },
-        { name: 'Washing', amount: 700, color: '#EAB308' },
-        { name: 'Excursions', amount: 650, color: '#EAB308' },
-        { name: 'Household chemicals', amount: 600, color: '#EC4899' },
-        { name: 'Mobile connection', amount: 550, color: '#EC4899' },
-        { name: 'BedLinen & tablecloth', amount: 500, color: '#EC4899' },
-        { name: 'Hobby', amount: 450, color: '#A855F7' },
-        { name: 'Internet & TV', amount: 400, color: '#A855F7' },
-        { name: 'Medications', amount: 380, color: '#A855F7' },
-        { name: 'Gym', amount: 350, color: '#6366F1' },
-        { name: 'Hygiene products', amount: 320, color: '#6366F1' },
-        { name: 'Training courses', amount: 300, color: '#6366F1' },
-        { name: 'Spare parts', amount: 280, color: '#14B8A6' },
-        { name: 'Cat food', amount: 250, color: '#14B8A6' },
-        { name: 'Bags, packages', amount: 220, color: '#14B8A6' },
-        { name: 'Parking', amount: 200, color: '#F43F5E' },
-    ];
-
-    // Fixed Costs Data (grouped by category)
-    const fixedCostsData = {
-        Business: [
-            { name: 'Loans', amount: 296 },
-            { name: 'Training courses', amount: 375 },
-            { name: 'Travel public transport', amount: 1225 },
-            { name: 'Mobile connection', amount: 458 },
-        ],
-        Home: [
-            { name: 'Food', amount: 2240 },
-            { name: 'Utility Payments', amount: 1796 },
-            { name: 'Internet & TV', amount: 413 },
-            { name: 'Household chemicals', amount: 468 },
-            { name: 'Furniture & utensils', amount: 1049 },
-            { name: 'BedLinen & tablecloth', amount: 431 },
-            { name: 'Cat food', amount: 119 },
-            { name: 'Clothing & footwear', amount: 839 },
-            { name: 'Gym', amount: 384 },
-            { name: 'Hygiene products', amount: 379 },
-            { name: 'Medications', amount: 390 },
-            { name: 'Hairdresser', amount: 1792 },
-            { name: 'Cosmetics & perfum', amount: 985 },
-        ],
-        Car: [
-            { name: 'Fuel', amount: 792 },
-            { name: 'Spare parts', amount: 370 },
-            { name: 'Parking', amount: 99 },
-            { name: 'Washing', amount: 510 },
-            { name: 'Insurance', amount: 640 },
-        ],
+    const categoryColors = {
+        'Food': '#F97316',
+        'Transportation': '#3B82F6',
+        'Entertainment': '#8B5CF6',
+        'Shopping': '#EC4899',
+        'Bills': '#10B981',
+        'Healthcare': '#EAB308',
+        'Education': '#06B6D4',
+        'Other': '#6366F1',
+        'Utilities': '#14B8A6',
+        'Groceries': '#F43F5E'
     };
 
-    // Non-Fixed Costs Data
-    const nonFixedCostsData = {
-        Rest: [
-            { name: 'Holidays', amount: 2327, color: '#3B82F6' },
-            { name: 'Excursions', amount: 501, color: '#3B82F6' },
-            { name: 'Restaurants', amount: 1601, color: '#22C55E' },
-            { name: 'Gotheli', amount: 751, color: '#22C55E' },
-            { name: 'Bags, packages, boxes', amount: 110, color: '#EAB308' },
-            { name: 'Snacks on the way', amount: 985, color: '#EAB308' },
-            { name: 'Alcohol', amount: 517, color: '#F97316' },
-            { name: 'Hobby', amount: 422, color: '#F97316' },
-        ],
-        Other: [
-            { name: 'Unexpected expenses', amount: 1284, color: '#8B5CF6' },
-        ],
-    };
+    // Fetch data based on selected month
+    const fetchExpenseData = useCallback(async () => {
+        try {
+            setLoading(true);
+            const monthIndex = months.indexOf(selectedMonth) + 1;
+            const year = new Date().getFullYear();
+            
+            const [statsRes, rankingRes, dashRes] = await Promise.all([
+                expenseAPI.getStats(year, monthIndex),
+                expenseAPI.getRanking(365),
+                dashboardAPI.getOverview()
+            ]);
+            
+            setExpenseStats(statsRes.data);
+            setCostRanking(rankingRes.data);
+            setDashboardData(dashRes.data);
+        } catch (error) {
+            console.error('Error fetching expense data:', error);
+        } finally {
+            setLoading(false);
+        }
+    }, [selectedMonth]);
 
-    // Used Budget by Days Data
-    const usedBudgetData = Array.from({ length: 30 }, (_, i) => ({
-        day: i + 1,
-        fixedCost: Math.floor(Math.random() * 400) + 300,
-        nonFixedCost: Math.floor(Math.random() * 300) + 100,
+    useEffect(() => {
+        fetchExpenseData();
+    }, [fetchExpenseData]);
+
+    // Transform cost ranking data
+    const costRankingData = costRanking.map((item, index) => ({
+        name: item._id || item.title || 'Unknown',
+        amount: item.total || 0,
+        color: Object.values(categoryColors)[index % Object.keys(categoryColors).length],
+        category: item.category
     }));
 
-    const totalBalance = 803100;
-    const fixedCostsTotal = 18050;
-    const nonFixedCostsTotal = 8498;
-    const ratioCostsPercent = 68;
+    // Generate fixed and non-fixed costs from category breakdown
+    const fixedCategories = ['Bills', 'Utilities', 'Transportation', 'Healthcare', 'Education'];
+    const nonFixedCategories = ['Food', 'Entertainment', 'Shopping', 'Other', 'Groceries'];
+    
+    const fixedCostsData = expenseStats?.categoryBreakdown
+        ?.filter(c => fixedCategories.includes(c._id))
+        .reduce((acc, item) => {
+            const category = item._id || 'Other';
+            if (!acc[category]) acc[category] = [];
+            acc[category].push({
+                name: item._id,
+                amount: Math.round(item.total)
+            });
+            return acc;
+        }, {}) || {};
+
+    const nonFixedCostsData = expenseStats?.categoryBreakdown
+        ?.filter(c => nonFixedCategories.includes(c._id))
+        .reduce((acc, item) => {
+            const category = item._id || 'Other';
+            if (!acc[category]) acc[category] = [];
+            acc[category].push({
+                name: item._id,
+                amount: Math.round(item.total),
+                color: categoryColors[item._id] || '#8B5CF6'
+            });
+            return acc;
+        }, {}) || {};
+
+    // Generate used budget data from daily breakdown
+    const usedBudgetData = (expenseStats?.dailyBreakdown || []).map(d => ({
+        day: d._id,
+        fixedCost: Math.round(d.total * 0.6), // Estimate 60% fixed
+        nonFixedCost: Math.round(d.total * 0.4) // Estimate 40% non-fixed
+    }));
+
+    // Fill in missing days
+    const daysInCurrentMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+    for (let i = 1; i <= daysInCurrentMonth; i++) {
+        if (!usedBudgetData.find(d => d.day === i)) {
+            usedBudgetData.push({ day: i, fixedCost: 0, nonFixedCost: 0 });
+        }
+    }
+    usedBudgetData.sort((a, b) => a.day - b.day);
+
+    const totalBalance = dashboardData?.balance || user?.balance || 0;
+    const fixedCostsTotal = expenseStats?.categoryBreakdown
+        ?.filter(c => fixedCategories.includes(c._id))
+        .reduce((sum, c) => sum + c.total, 0) || 0;
+    const nonFixedCostsTotal = expenseStats?.categoryBreakdown
+        ?.filter(c => nonFixedCategories.includes(c._id))
+        .reduce((sum, c) => sum + c.total, 0) || 0;
+    const totalExpenses = fixedCostsTotal + nonFixedCostsTotal;
+    const ratioCostsPercent = totalExpenses > 0 ? Math.round((fixedCostsTotal / totalExpenses) * 100) : 0;
 
     const handleLogout = () => {
         logout();

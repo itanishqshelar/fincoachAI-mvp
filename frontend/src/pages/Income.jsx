@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -14,6 +14,7 @@ import {
     Tooltip,
     Legend,
 } from 'recharts';
+import { incomeAPI, dashboardAPI } from '../services/api';
 
 // Icon Components
 const LogoIcon = () => (
@@ -111,62 +112,124 @@ const Income = () => {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
     const [isProfileOpen, setIsProfileOpen] = useState(false);
-    const [selectedMonth, setSelectedMonth] = useState('NOVEMBER');
+    const [selectedMonth, setSelectedMonth] = useState(() => {
+        const monthNames = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+        return monthNames[new Date().getMonth()];
+    });
     const [calendarDate, setCalendarDate] = useState(new Date());
+    const [loading, setLoading] = useState(true);
+    const [incomeData, setIncomeData] = useState([]);
+    const [incomeStats, setIncomeStats] = useState(null);
+    const [dashboardData, setDashboardData] = useState(null);
 
     const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
     const fullMonths = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-    // Fixed vs Non-Fixed Income Data
-    const fixedVsNonFixedData = [
-        { 
-            name: 'Fixed Income', 
-            Business: 9000, 
-            Securities: 4000, 
-            Gold: 2000, 
-            RealEstate: 3000, 
-            Cryptocurrency: 2000 
-        },
-        { 
-            name: 'Non-Fixed Income', 
-            Business: 8000, 
-            Securities: 3500, 
-            Gold: 1500, 
-            RealEstate: 2500, 
-            Cryptocurrency: 1800 
-        },
-    ];
+    const sourceColors = {
+        'Salary': '#8B5CF6',
+        'Freelance': '#EC4899',
+        'Rental': '#F59E0B',
+        'Dividends': '#3B82F6',
+        'Business': '#10B981',
+        'Bonus': '#EF4444',
+        'Other': '#6366F1'
+    };
 
-    // Income Share Data (Pie Chart)
-    const incomeShareData = [
-        { name: 'Business', value: 43, color: '#8B5CF6' },
-        { name: 'Securities', value: 20, color: '#EC4899' },
-        { name: 'Gold', value: 10, color: '#F59E0B' },
-        { name: 'Real Estate', value: 11, color: '#3B82F6' },
-        { name: 'Cryptocurrency', value: 16, color: '#10B981' },
-    ];
+    // Fetch income data
+    const fetchIncomeData = useCallback(async () => {
+        try {
+            setLoading(true);
+            const year = new Date().getFullYear();
+            
+            const [incomeRes, statsRes, dashRes] = await Promise.all([
+                incomeAPI.getAll(),
+                incomeAPI.getStats(year),
+                dashboardAPI.getOverview()
+            ]);
+            
+            setIncomeData(incomeRes.data);
+            setIncomeStats(statsRes.data);
+            setDashboardData(dashRes.data);
+        } catch (error) {
+            console.error('Error fetching income data:', error);
+        } finally {
+            setLoading(false);
+        }
+    }, []);
 
-    // Income Ranking Data
-    const incomeRankingData = [
-        { name: 'Business', amount: 13488, color: '#EF4444' },
-        { name: 'Securities', amount: 6274, color: '#F97316' },
-        { name: 'Cryptocurrency', amount: 4856, color: '#EAB308' },
-        { name: 'Real Estate', amount: 3406, color: '#22C55E' },
-        { name: 'Gold', amount: 3187, color: '#14B8A6' },
-    ];
+    useEffect(() => {
+        fetchIncomeData();
+    }, [fetchIncomeData]);
 
-    // Income by Days Data
-    const incomeByDaysData = Array.from({ length: 30 }, (_, i) => ({
-        day: i + 1,
-        fixedCost: Math.floor(Math.random() * 400) + 300,
-        nonFixedCost: Math.floor(Math.random() * 300) + 200,
-    }));
+    // Calculate income share by source
+    const incomeShareData = useMemo(() => {
+        if (!incomeStats?.bySource) return [];
+        const total = incomeStats.bySource.reduce((sum, s) => sum + s.total, 0);
+        return incomeStats.bySource.map((source, index) => ({
+            name: source._id,
+            value: Math.round((source.total / total) * 100),
+            color: sourceColors[source._id] || Object.values(sourceColors)[index % Object.keys(sourceColors).length]
+        }));
+    }, [incomeStats]);
 
-    const totalIncome = 35296;
-    const totalBalance = 614600;
-    const fixedCostsTotal = 17691;
-    const nonFixedCostsTotal = 7816;
-    const incomeRatioPercent = 57;
+    // Income ranking data
+    const incomeRankingData = useMemo(() => {
+        if (!incomeStats?.bySource) return [];
+        const colors = ['#EF4444', '#F97316', '#EAB308', '#22C55E', '#14B8A6', '#3B82F6', '#8B5CF6'];
+        return incomeStats.bySource
+            .sort((a, b) => b.total - a.total)
+            .map((source, index) => ({
+                name: source._id,
+                amount: Math.round(source.total),
+                color: colors[index % colors.length]
+            }));
+    }, [incomeStats]);
+
+    // Fixed vs Non-Fixed Income
+    const fixedVsNonFixedData = useMemo(() => {
+        if (!incomeData.length) return [];
+        const fixed = incomeData.filter(i => i.isRecurring);
+        const nonFixed = incomeData.filter(i => !i.isRecurring);
+        
+        const fixedBySource = {};
+        const nonFixedBySource = {};
+        
+        fixed.forEach(i => {
+            fixedBySource[i.source] = (fixedBySource[i.source] || 0) + i.amount;
+        });
+        nonFixed.forEach(i => {
+            nonFixedBySource[i.source] = (nonFixedBySource[i.source] || 0) + i.amount;
+        });
+
+        return [
+            { name: 'Fixed Income', ...fixedBySource },
+            { name: 'Non-Fixed Income', ...nonFixedBySource }
+        ];
+    }, [incomeData]);
+
+    // Income by days data
+    const incomeByDaysData = useMemo(() => {
+        const today = new Date();
+        const daysData = [];
+        for (let i = 1; i <= 30; i++) {
+            const dayIncome = incomeData.filter(inc => {
+                const incDate = new Date(inc.date);
+                return incDate.getDate() === i && 
+                       incDate.getMonth() === today.getMonth() && 
+                       incDate.getFullYear() === today.getFullYear();
+            });
+            const fixed = dayIncome.filter(i => i.isRecurring).reduce((sum, i) => sum + i.amount, 0);
+            const nonFixed = dayIncome.filter(i => !i.isRecurring).reduce((sum, i) => sum + i.amount, 0);
+            daysData.push({ day: i, fixedCost: fixed, nonFixedCost: nonFixed });
+        }
+        return daysData;
+    }, [incomeData]);
+
+    const totalIncome = incomeStats?.totalIncome || dashboardData?.totalIncome || 0;
+    const totalBalance = dashboardData?.balance || user?.balance || 0;
+    const fixedCostsTotal = incomeData.filter(i => i.isRecurring).reduce((sum, i) => sum + i.amount, 0);
+    const nonFixedCostsTotal = incomeData.filter(i => !i.isRecurring).reduce((sum, i) => sum + i.amount, 0);
+    const incomeRatioPercent = totalIncome > 0 ? Math.round((fixedCostsTotal / totalIncome) * 100) : 0;
 
     const handleLogout = () => {
         logout();

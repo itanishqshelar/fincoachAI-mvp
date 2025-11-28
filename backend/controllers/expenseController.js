@@ -110,9 +110,135 @@ const getAverageMonthlyExpenditure = asyncHandler(async (req, res) => {
     });
 });
 
+// @desc    Get expense statistics
+// @route   GET /api/expenses/stats
+// @access  Private
+const getExpenseStats = asyncHandler(async (req, res) => {
+    const { year, month } = req.query;
+    const userId = req.user._id;
+    
+    let matchStage = { user: userId };
+    
+    if (year && month) {
+        const startDate = new Date(year, month - 1, 1);
+        const endDate = new Date(year, month, 0, 23, 59, 59);
+        matchStage.date = { $gte: startDate, $lte: endDate };
+    } else if (year) {
+        const startDate = new Date(year, 0, 1);
+        const endDate = new Date(year, 11, 31, 23, 59, 59);
+        matchStage.date = { $gte: startDate, $lte: endDate };
+    }
+
+    // Category breakdown
+    const categoryBreakdown = await Expense.aggregate([
+        { $match: matchStage },
+        {
+            $group: {
+                _id: '$category',
+                total: { $sum: '$amount' },
+                count: { $sum: 1 },
+                avgTransaction: { $avg: '$amount' }
+            }
+        },
+        { $sort: { total: -1 } }
+    ]);
+
+    // Daily breakdown for current month
+    const now = new Date();
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const dailyBreakdown = await Expense.aggregate([
+        { 
+            $match: { 
+                user: userId,
+                date: { $gte: startOfMonth }
+            }
+        },
+        {
+            $group: {
+                _id: { $dayOfMonth: '$date' },
+                total: { $sum: '$amount' }
+            }
+        },
+        { $sort: { '_id': 1 } }
+    ]);
+
+    // Monthly trend (last 12 months)
+    const twelveMonthsAgo = new Date();
+    twelveMonthsAgo.setMonth(twelveMonthsAgo.getMonth() - 12);
+    
+    const monthlyTrend = await Expense.aggregate([
+        { 
+            $match: { 
+                user: userId,
+                date: { $gte: twelveMonthsAgo }
+            }
+        },
+        {
+            $group: {
+                _id: { 
+                    year: { $year: '$date' },
+                    month: { $month: '$date' }
+                },
+                total: { $sum: '$amount' },
+                count: { $sum: 1 }
+            }
+        },
+        { $sort: { '_id.year': 1, '_id.month': 1 } }
+    ]);
+
+    // Total
+    const totalResult = await Expense.aggregate([
+        { $match: matchStage },
+        { $group: { _id: null, total: { $sum: '$amount' } } }
+    ]);
+
+    res.json({
+        total: totalResult[0]?.total || 0,
+        categoryBreakdown,
+        dailyBreakdown,
+        monthlyTrend: monthlyTrend.map(m => ({
+            month: `${m._id.year}-${String(m._id.month).padStart(2, '0')}`,
+            total: m.total,
+            count: m.count
+        }))
+    });
+});
+
+// @desc    Get cost ranking
+// @route   GET /api/expenses/ranking
+// @access  Private
+const getCostRanking = asyncHandler(async (req, res) => {
+    const { days = 30 } = req.query;
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+
+    const ranking = await Expense.aggregate([
+        { 
+            $match: { 
+                user: req.user._id,
+                date: { $gte: startDate }
+            }
+        },
+        {
+            $group: {
+                _id: '$title',
+                total: { $sum: '$amount' },
+                count: { $sum: 1 },
+                category: { $first: '$category' }
+            }
+        },
+        { $sort: { total: -1 } },
+        { $limit: 30 }
+    ]);
+
+    res.json(ranking);
+});
+
 module.exports = {
     getExpenses,
     createExpense,
     deleteExpense,
-    getAverageMonthlyExpenditure
+    getAverageMonthlyExpenditure,
+    getExpenseStats,
+    getCostRanking
 };

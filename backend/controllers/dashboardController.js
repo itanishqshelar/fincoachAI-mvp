@@ -1,4 +1,5 @@
 const asyncHandler = require('express-async-handler');
+const mongoose = require('mongoose');
 const User = require('../models/userModel');
 const Expense = require('../models/expenseModel');
 const Income = require('../models/incomeModel');
@@ -11,7 +12,7 @@ const Budget = require('../models/budgetModel');
 // @route   GET /api/dashboard
 // @access  Private
 const getDashboardData = asyncHandler(async (req, res) => {
-    const userId = req.user._id;
+    const userId = new mongoose.Types.ObjectId(req.user._id);
     const now = new Date();
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
     const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);

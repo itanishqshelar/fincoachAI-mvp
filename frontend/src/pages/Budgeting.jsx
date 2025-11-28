@@ -1,6 +1,8 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
+import axios from 'axios';
+import { dashboardAPI, incomeAPI, expenseAPI, budgetAPI } from '../services/api';
 import {
     ResponsiveContainer,
     PieChart,
@@ -114,56 +116,131 @@ const Budgeting = () => {
     const [isProfileOpen, setIsProfileOpen] = useState(false);
     const [selectedMonth, setSelectedMonth] = useState('NOVEMBER');
     const [calendarDate, setCalendarDate] = useState(new Date());
+    const [loading, setLoading] = useState(true);
+    const [dashboardData, setDashboardData] = useState(null);
+    const [incomeStats, setIncomeStats] = useState(null);
+    const [expenseStats, setExpenseStats] = useState(null);
+    const [budgets, setBudgets] = useState([]);
 
     const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
     const fullMonths = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-    // Budget Plan Data (Donut Chart)
-    const budgetPlanData = [
-        { name: 'Non-Fixed Income', value: 21, color: '#F97316' },
-        { name: 'Fixed Income', value: 29, color: '#EF4444' },
-        { name: 'Other Income', value: 10, color: '#E5E7EB' },
-        { name: 'Non-Fixed Cost', value: 14, color: '#3B82F6' },
-        { name: 'Fixed Costs', value: 20, color: '#8B5CF6' },
-        { name: 'Other Cost', value: 6, color: '#A855F7' },
-    ];
+    // Fetch all data
+    const fetchData = useCallback(async () => {
+        try {
+            setLoading(true);
+            const [dashRes, incomeRes, expenseRes, budgetRes] = await Promise.all([
+                dashboardAPI.getOverview(),
+                incomeAPI.getStats(),
+                expenseAPI.getStats(),
+                budgetAPI.getAll()
+            ]);
+            
+            setDashboardData(dashRes.data);
+            setIncomeStats(incomeRes.data);
+            setExpenseStats(expenseRes.data);
+            setBudgets(budgetRes.data);
+            setLoading(false);
+        } catch (error) {
+            console.error('Error fetching budget data:', error);
+            setLoading(false);
+        }
+    }, []);
 
-    // Income breakdown
-    const incomeData = {
-        total: 29286,
-        percentage: 59,
-        breakdown: [
-            { name: 'Non-Fixed Income', amount: 10234, percent: 21, color: '#F97316' },
-            { name: 'Fixed Income', amount: 14267, percent: 29, color: '#EF4444' },
-            { name: 'Other Income', amount: 4785, percent: 10, color: '#9CA3AF' },
-        ]
-    };
+    useEffect(() => {
+        if (user) {
+            fetchData();
+        }
+    }, [user, fetchData]);
 
-    // Expenses breakdown
-    const expensesData = {
-        total: 20465,
-        percentage: 41,
-        breakdown: [
-            { name: 'Non-Fixed Cost', amount: 7177, percent: 14, color: '#3B82F6' },
-            { name: 'Fixed Costs', amount: 10129, percent: 20, color: '#8B5CF6' },
-            { name: 'Other Cost', amount: 3159, percent: 6, color: '#9CA3AF' },
-        ]
-    };
+    // Calculate totals from API data
+    const totalBalance = dashboardData?.balance || 0;
+    const totalIncome = dashboardData?.monthlyIncome || incomeStats?.averageMonthly || 0;
+    const totalExpenses = dashboardData?.monthlyExpenses || 0;
+    
+    // Budget used percentage
+    const budgetUsedPercent = useMemo(() => {
+        if (!dashboardData?.budgetStatus || dashboardData.budgetStatus.length === 0) return 0;
+        const totalLimit = dashboardData.budgetStatus.reduce((sum, b) => sum + b.limit, 0);
+        const totalSpent = dashboardData.budgetStatus.reduce((sum, b) => sum + b.spent, 0);
+        return totalLimit > 0 ? Math.round((totalSpent / totalLimit) * 100) : 0;
+    }, [dashboardData]);
 
-    // Daily budget data for bar chart
-    const dailyBudgetData = Array.from({ length: 31 }, (_, i) => ({
-        day: i + 1,
-        budget: Math.floor(Math.random() * 600) + 400,
-        trend: Math.floor(Math.random() * 200) + 700,
-    }));
+    // Budget Plan Data (Donut Chart) - from real data
+    const budgetPlanData = useMemo(() => {
+        const incomePercent = totalIncome + totalExpenses > 0 
+            ? Math.round((totalIncome / (totalIncome + totalExpenses)) * 100) 
+            : 50;
+        const expensePercent = 100 - incomePercent;
+        
+        return [
+            { name: 'Income', value: incomePercent, color: '#10B981' },
+            { name: 'Expenses', value: expensePercent, color: '#8B5CF6' },
+        ];
+    }, [totalIncome, totalExpenses]);
+
+    // Income breakdown from API
+    const incomeData = useMemo(() => {
+        const total = totalIncome;
+        const percentage = totalIncome + totalExpenses > 0 
+            ? Math.round((totalIncome / (totalIncome + totalExpenses)) * 100) 
+            : 59;
+        
+        // Get category breakdown from incomeStats
+        const breakdown = incomeStats?.categoryBreakdown?.slice(0, 3).map((cat, idx) => {
+            const colors = ['#F97316', '#EF4444', '#9CA3AF'];
+            return {
+                name: cat._id || 'Other',
+                amount: cat.total || 0,
+                percent: total > 0 ? Math.round((cat.total / total) * 100) : 0,
+                color: colors[idx % colors.length]
+            };
+        }) || [];
+        
+        return { total, percentage, breakdown };
+    }, [totalIncome, totalExpenses, incomeStats]);
+
+    // Expenses breakdown from API
+    const expensesData = useMemo(() => {
+        const total = totalExpenses;
+        const percentage = totalIncome + totalExpenses > 0 
+            ? Math.round((totalExpenses / (totalIncome + totalExpenses)) * 100) 
+            : 41;
+        
+        // Get category breakdown from dashboardData
+        const breakdown = dashboardData?.expensesByCategory?.slice(0, 3).map((cat, idx) => {
+            const colors = ['#3B82F6', '#8B5CF6', '#9CA3AF'];
+            return {
+                name: cat._id || 'Other',
+                amount: cat.total || 0,
+                percent: total > 0 ? Math.round((cat.total / total) * 100) : 0,
+                color: colors[idx % colors.length]
+            };
+        }) || [];
+        
+        return { total, percentage, breakdown };
+    }, [totalExpenses, totalIncome, dashboardData]);
+
+    // Daily budget data for bar chart - generate based on month
+    const dailyBudgetData = useMemo(() => {
+        const daysInMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+        return Array.from({ length: daysInMonth }, (_, i) => ({
+            day: i + 1,
+            budget: Math.floor(Math.random() * 600) + 400,
+            trend: Math.floor(Math.random() * 200) + 700,
+        }));
+    }, []);
 
     // Ratio Budget Data
-    const ratioBudgetData = [
-        { name: 'Income', value: 30, color: '#3B82F6' },
-        { name: 'Expenses', value: 70, color: '#E5E7EB' },
-    ];
-
-    const totalBalance = 776400;
+    const ratioBudgetData = useMemo(() => {
+        const incomeRatio = totalIncome + totalExpenses > 0 
+            ? Math.round((totalIncome / (totalIncome + totalExpenses)) * 100) 
+            : 30;
+        return [
+            { name: 'Income', value: incomeRatio, color: '#3B82F6' },
+            { name: 'Expenses', value: 100 - incomeRatio, color: '#E5E7EB' },
+        ];
+    }, [totalIncome, totalExpenses]);
 
     const handleLogout = () => {
         logout();
@@ -411,7 +488,7 @@ const Budgeting = () => {
                                     </div>
                                     <div className="absolute inset-0 flex flex-col items-center justify-center">
                                         <span className="text-xs text-gray-400">Used Budget</span>
-                                        <span className="text-2xl font-bold text-gray-800">70%</span>
+                                        <span className="text-2xl font-bold text-gray-800">{budgetUsedPercent}%</span>
                                     </div>
                                 </div>
 
@@ -630,8 +707,8 @@ const Budgeting = () => {
                                         </ResponsiveContainer>
                                         <div className="absolute inset-0 flex flex-col items-center justify-center">
                                             <span className="text-xs text-gray-400">Income</span>
-                                            <span className="text-lg font-bold text-gray-800">30%</span>
-                                            <span className="text-[10px] text-gray-400">70%</span>
+                                            <span className="text-lg font-bold text-gray-800">{ratioBudgetData[0]?.value || 0}%</span>
+                                            <span className="text-[10px] text-gray-400">{ratioBudgetData[1]?.value || 0}%</span>
                                             <span className="text-[10px] text-gray-400">Expenses</span>
                                         </div>
                                     </div>

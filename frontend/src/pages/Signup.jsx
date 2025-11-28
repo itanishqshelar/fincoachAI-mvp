@@ -11,7 +11,8 @@ const Signup = () => {
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
     const [showProfileSetup, setShowProfileSetup] = useState(false);
-    const { register, loginWithGoogle } = useAuth();
+    const [newUserData, setNewUserData] = useState(null);
+    const { register, loginWithGoogle, updateUser } = useAuth();
     const navigate = useNavigate();
 
     const handleSubmit = async (e) => {
@@ -35,6 +36,7 @@ const Signup = () => {
         if (res.success) {
             // For signup page, always show profile setup for Google users (since they're new)
             if (res.isNewUser) {
+                setNewUserData(res.user);
                 setShowProfileSetup(true);
             } else {
                 navigate('/dashboard');
@@ -48,7 +50,8 @@ const Signup = () => {
         setError('Google sign-up was unsuccessful. Please try again.');
     };
 
-    const handleProfileSetupComplete = () => {
+    const handleProfileComplete = (updatedUser) => {
+        updateUser(updatedUser);
         setShowProfileSetup(false);
         navigate('/dashboard');
     };
@@ -149,10 +152,16 @@ const Signup = () => {
             </div>
 
             {/* Profile Setup Modal for new Google users */}
-            <ProfileSetupModal 
-                isOpen={showProfileSetup} 
-                onClose={handleProfileSetupComplete}
-            />
+            {showProfileSetup && newUserData && (
+                <ProfileSetupModal 
+                    user={newUserData}
+                    onComplete={handleProfileComplete}
+                    onClose={() => {
+                        setShowProfileSetup(false);
+                        navigate('/dashboard');
+                    }}
+                />
+            )}
         </div>
     );
 };

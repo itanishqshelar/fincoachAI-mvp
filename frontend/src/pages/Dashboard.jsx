@@ -142,23 +142,31 @@ const Dashboard = () => {
     const fetchData = useCallback(async () => {
         try {
             setLoading(true);
-            const config = {
-                headers: {
-                    Authorization: `Bearer ${user.token}`,
-                },
-            };
 
-            // Process autopays first
-            await axios.post('http://localhost:5000/api/autopay/process', {}, config);
+            // Process autopays first (don't block main data fetch if it fails)
+            try {
+                await axios.post('http://localhost:5000/api/autopay/process', {}, {
+                    headers: { Authorization: `Bearer ${user.token}` }
+                });
+            } catch (autopayError) {
+                console.log('Autopay process skipped:', autopayError.message);
+            }
 
             const [dashRes, expenseRes, finRes, investRes, debtRes, goalRes] = await Promise.all([
                 dashboardAPI.getOverview(),
                 expenseAPI.getAll(),
-                axios.get('http://localhost:5000/api/users/financial-settings', config),
+                axios.get('http://localhost:5000/api/users/financial-settings', {
+                    headers: { Authorization: `Bearer ${user.token}` }
+                }),
                 investmentAPI.getPortfolioSummary(),
                 debtAPI.getSummary(),
                 goalAPI.getSummary()
             ]);
+            
+            console.log('Dashboard API Response:', dashRes.data);
+            console.log('Investments API Response:', investRes.data);
+            console.log('Debts API Response:', debtRes.data);
+            console.log('Goals API Response:', goalRes.data);
             
             setDashboardData(dashRes.data);
             setExpenses(expenseRes.data);
@@ -169,6 +177,7 @@ const Dashboard = () => {
             setLoading(false);
         } catch (error) {
             console.error('Error fetching data:', error);
+            console.error('Error details:', error.response?.data);
             setLoading(false);
         }
     }, [user]);
@@ -181,78 +190,83 @@ const Dashboard = () => {
 
     // Generate income expense data from dashboard
     const incomeExpenseData = useMemo(() => {
-        if (dashboardData?.monthlyTrends) {
-            return dashboardData.monthlyTrends.map(trend => ({
-                month: trend.month.split('-')[1] ? months[parseInt(trend.month.split('-')[1]) - 1] : trend.month,
-                income: trend.income || 0,
-                expenses: trend.expenses || 0
-            }));
+        if (dashboardData?.monthlyTrends && dashboardData.monthlyTrends.length > 0) {
+            // Merge income and expense trends
+            const trendMap = {};
+            dashboardData.monthlyTrends.forEach(t => {
+                trendMap[t.month] = { expenses: t.expenses || 0, income: 0 };
+            });
+            if (dashboardData?.incomeTrends) {
+                dashboardData.incomeTrends.forEach(t => {
+                    if (!trendMap[t.month]) trendMap[t.month] = { expenses: 0, income: 0 };
+                    trendMap[t.month].income = t.income || 0;
+                });
+            }
+            return Object.entries(trendMap)
+                .sort((a, b) => a[0].localeCompare(b[0]))
+                .map(([key, val]) => ({
+                    month: months[parseInt(key.split('-')[1]) - 1] || key,
+                    income: val.income,
+                    expenses: val.expenses
+                }));
         }
-        // Fallback data
-        return months.map((month, index) => ({
-            month,
-            income: 20000 + Math.random() * 15000,
-            expenses: 15000 + Math.random() * 10000
-        }));
+        // Return empty data - no placeholders
+        return months.map(month => ({ month, income: 0, expenses: 0 }));
     }, [dashboardData]);
 
     // Investment pie data
     const investmentsData = useMemo(() => {
-        if (investmentsSummary?.byType) {
+        if (investmentsSummary?.byType && investmentsSummary.byType.length > 0 && investmentsSummary.totalCurrentValue > 0) {
             const colors = ['#8B5CF6', '#EC4899', '#F59E0B', '#10B981', '#3B82F6', '#EF4444', '#06B6D4', '#6366F1'];
             return investmentsSummary.byType.map((inv, index) => ({
-                name: inv._id,
-                value: Math.round((inv.currentValue / investmentsSummary.totalValue) * 100) || 0,
+                name: inv.type,
+                value: Math.round((inv.value / investmentsSummary.totalCurrentValue) * 100) || 0,
                 color: colors[index % colors.length]
             }));
         }
-        return [
-            { name: 'Stocks', value: 35, color: '#8B5CF6' },
-            { name: 'Mutual Funds', value: 25, color: '#EC4899' },
-            { name: 'Gold', value: 20, color: '#F59E0B' },
-            { name: 'Real Estate', value: 15, color: '#10B981' },
-            { name: 'Crypto', value: 5, color: '#3B82F6' },
-        ];
+        // Return empty array - no fake placeholder data
+        return [];
     }, [investmentsSummary]);
 
     // Debts data
     const debtsData = useMemo(() => {
-        if (debtsSummary?.byType) {
+        if (debtsSummary?.byType && debtsSummary.byType.length > 0) {
             const colors = ['#06B6D4', '#8B5CF6', '#F97316', '#EF4444', '#10B981'];
-            const total = debtsSummary.byType.reduce((sum, d) => sum + d.totalRemaining, 0);
+            const total = debtsSummary.byType.reduce((sum, d) => sum + (d.balance || 0), 0);
+            if (total === 0) return [];
             return debtsSummary.byType.map((debt, index) => ({
-                name: debt._id,
-                value: Math.round((debt.totalRemaining / total) * 100) || 0,
+                name: debt.type,
+                value: Math.round(((debt.balance || 0) / total) * 100) || 0,
                 color: colors[index % colors.length]
             }));
         }
-        return [
-            { name: 'Mortgage', value: 60, color: '#06B6D4' },
-            { name: 'Car Loan', value: 25, color: '#8B5CF6' },
-            { name: 'Credit Card', value: 15, color: '#F97316' },
-        ];
+        // Return empty array - no fake placeholder data
+        return [];
     }, [debtsSummary]);
 
     // Goals data
     const goalsData = useMemo(() => {
-        if (goalsSummary?.goals) {
+        if (goalsSummary?.distribution && goalsSummary.distribution.length > 0) {
             const colors = ['#EF4444', '#F97316', '#EAB308', '#10B981'];
-            return goalsSummary.goals.slice(0, 4).map((goal, index) => ({
+            return goalsSummary.distribution.slice(0, 4).map((goal, index) => ({
                 name: goal.name,
-                value: goal.percentComplete || 0,
-                color: colors[index % colors.length]
+                value: parseFloat(goal.progress) || Math.round((goal.current / goal.value) * 100) || 0,
+                color: goal.color || colors[index % colors.length]
             }));
         }
-        return [
-            { name: 'Goal 1', value: 90, color: '#EF4444' },
-            { name: 'Goal 2', value: 70, color: '#F97316' },
-            { name: 'Goal 3', value: 50, color: '#EAB308' },
-            { name: 'Goal 4', value: 30, color: '#F97316' },
-        ];
+        // Return empty array - no fake placeholder data
+        return [];
     }, [goalsSummary]);
 
     // Budget data (used budget percentage)
-    const budgetUsedPercent = dashboardData?.budgetUtilization || 80;
+    const budgetUsedPercent = useMemo(() => {
+        if (dashboardData?.budgetStatus && dashboardData.budgetStatus.length > 0) {
+            const totalLimit = dashboardData.budgetStatus.reduce((sum, b) => sum + b.limit, 0);
+            const totalSpent = dashboardData.budgetStatus.reduce((sum, b) => sum + b.spent, 0);
+            return totalLimit > 0 ? Math.round((totalSpent / totalLimit) * 100) : 0;
+        }
+        return 0;
+    }, [dashboardData]);
 
     const handleLogout = () => {
         logout();
@@ -266,10 +280,20 @@ const Dashboard = () => {
     );
     
     const totalBalance = dashboardData?.balance || financials.balance || 0;
-    const totalIncome = dashboardData?.totalIncome || financials.monthlyIncome || 0;
-    const totalInvestments = investmentsSummary?.totalValue || 0;
-    const totalDebts = debtsSummary?.totalRemaining || 0;
-    const savingsGoalPercent = goalsSummary?.averageProgress || 30;
+    const totalIncome = dashboardData?.monthlyIncome || financials.monthlyIncome || 0;
+    const totalInvestments = investmentsSummary?.totalCurrentValue || 0;
+    const totalDebts = debtsSummary?.totalDebt || 0;
+    const savingsGoalPercent = parseFloat(goalsSummary?.overallProgress) || 30;
+
+    // Debug logging
+    console.log('=== DASHBOARD DATA DEBUG ===');
+    console.log('dashboardData:', dashboardData);
+    console.log('totalBalance:', totalBalance);
+    console.log('totalIncome:', totalIncome);
+    console.log('totalInvestments:', totalInvestments);
+    console.log('totalDebts:', totalDebts);
+    console.log('investmentsSummary:', investmentsSummary);
+    console.log('debtsSummary:', debtsSummary);
 
     // Calculate income ratio
     const incomeRatio = totalIncome > 0 ? Math.round((totalIncome / (totalIncome + totalSpending)) * 100) : 56;
@@ -684,14 +708,9 @@ const Dashboard = () => {
                         <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm">
                             <h3 className="text-lg font-bold text-gray-800 mb-4">Budget Plan</h3>
                             <div className="flex items-center justify-center">
-                                <div className="relative">
-                                    <CircularProgress percent={budgetUsedPercent} size={140} strokeWidth={14} color="#F97316" />
-                                    <div className="absolute inset-0 flex flex-col items-center justify-center">
-                                        <span className="text-xs text-gray-400">Used Budget</span>
-                                        <span className="text-2xl font-bold text-gray-800">{budgetUsedPercent}%</span>
-                                    </div>
-                                </div>
+                                <CircularProgress percent={budgetUsedPercent} size={140} strokeWidth={14} color="#F97316" />
                             </div>
+                            <p className="text-center text-sm text-gray-500 mt-3">Used Budget</p>
                         </div>
 
                         {/* Investments */}

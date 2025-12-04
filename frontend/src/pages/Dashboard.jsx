@@ -281,6 +281,7 @@ const Dashboard = () => {
     
     const totalBalance = dashboardData?.balance || financials.balance || 0;
     const totalIncome = dashboardData?.monthlyIncome || financials.monthlyIncome || 0;
+    const monthlyExpenses = dashboardData?.monthlyExpenses || 0;
     const totalInvestments = investmentsSummary?.totalCurrentValue || 0;
     const totalDebts = debtsSummary?.totalDebt || 0;
     const savingsGoalPercent = parseFloat(goalsSummary?.overallProgress) || 30;
@@ -290,13 +291,15 @@ const Dashboard = () => {
     console.log('dashboardData:', dashboardData);
     console.log('totalBalance:', totalBalance);
     console.log('totalIncome:', totalIncome);
+    console.log('monthlyExpenses:', monthlyExpenses);
     console.log('totalInvestments:', totalInvestments);
     console.log('totalDebts:', totalDebts);
     console.log('investmentsSummary:', investmentsSummary);
     console.log('debtsSummary:', debtsSummary);
 
-    // Calculate savings ratio (what percentage of income is saved)
-    const incomeRatio = totalIncome > 0 ? Math.max(Math.round(((totalIncome - totalSpending) / totalIncome) * 100), 0) : 0;
+    // Calculate savings ratio (what percentage of income is saved after expenses)
+    // Uses monthly income and monthly expenses for accurate ratio
+    const incomeRatio = totalIncome > 0 ? Math.max(Math.round(((totalIncome - monthlyExpenses) / totalIncome) * 100), 0) : 0;
 
     // Prepare Chart Data
     const categoryData = useMemo(() => expenses.reduce((acc, item) => {

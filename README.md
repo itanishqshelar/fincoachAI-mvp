@@ -10,6 +10,10 @@
 
 Agentic AI-powered Financial Coaching Platform designed to help users manage their finances through intelligent insights and personalized advice.
 
+<img width="1918" height="1079" alt="Screenshot 2025-11-29 054415" src="https://github.com/user-attachments/assets/8286ef61-f393-4b04-8ec9-b7b1edbb4fa4" />
+
+<img width="1919" height="1079" alt="Screenshot 2025-11-29 060322" src="https://github.com/user-attachments/assets/ff79850b-a44b-4767-b098-3b219eab5cb1" />
+
 ## Overview
 
 FinCoachAI combines traditional financial management tools with advanced AI capabilities. Users can track expenses, manage budgets, and receive real-time financial coaching from an AI agent powered by Google's Gemini model. The platform ensures secure access via Google OAuth and provides a comprehensive dashboard for financial health monitoring.
